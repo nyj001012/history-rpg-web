@@ -14,6 +14,7 @@ from .infrastructure.gemini import (
     create_gemini_transport,
 )
 from .infrastructure.session_store import SessionStore
+from .logger import configure_logging
 from .schemas.requests import StartRequest, TurnRequest
 from .schemas.responses import Error, StartResponse, TurnResponse
 
@@ -25,6 +26,7 @@ def health() -> dict[str, str]:
 def create_app(gm_transport: GMTransport | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(server: FastAPI) -> AsyncIterator[None]:
+        configure_logging()
         settings = GeminiSettings.from_environment()
         server.state.game_sessions = SessionStore()
         if gm_transport is not None or not settings.api_key:
