@@ -1,15 +1,7 @@
 from pydantic import Field, field_validator
 
-from .common import (
-    TRUST_DEPLETED,
-    TURN_LIMIT_REACHED,
-    Choices,
-    GameModel,
-    NonEmptyText,
-    SceneId,
-    Tendency,
-    TrustDelta,
-)
+from ..domain.session.constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
+from .common import Choices, GameModel, NonEmptyText, SceneId, Tendency, TrustDelta
 
 
 class GMDecision(GameModel):

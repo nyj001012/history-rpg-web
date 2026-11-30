@@ -5,16 +5,17 @@ from fastapi import FastAPI, HTTPException, Request
 
 from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
 from .config import GeminiSettings
-from .game_engine import CHAPTERS, SessionEnded
+from .domain.chapter.constants import CHAPTERS
+from .domain.session.exceptions import SessionEnded, SessionNotFound
 from .infrastructure.gemini import (
     GMTransport,
     GeminiProvider,
     create_gemini_client,
     create_gemini_transport,
 )
+from .infrastructure.session_store import SessionStore
 from .schemas.requests import StartRequest, TurnRequest
 from .schemas.responses import Error, StartResponse, TurnResponse
-from .store import SessionNotFound, SessionStore
 
 
 def health() -> dict[str, str]:
