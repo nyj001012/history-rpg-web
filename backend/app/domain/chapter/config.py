@@ -1,0 +1,13 @@
+from dataclasses import dataclass
+from typing import Literal
+
+
+@dataclass(frozen=True)
+class ChapterConfig:
+    chapter_id: str
+    opening: str
+    choices: tuple[str, ...]
+    initial_trust: Literal[50] = 50
+    initial_scene: int = 1
+    max_trust: int = 100
+    max_turn: int = 20

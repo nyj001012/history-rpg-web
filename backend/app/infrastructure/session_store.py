@@ -4,11 +4,9 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from secrets import token_urlsafe
 
-from .game_engine import ChapterConfig, GameSession
-
-
-class SessionNotFound(Exception):
-    pass
+from ..domain.chapter.config import ChapterConfig
+from ..domain.session.exceptions import SessionNotFound
+from ..domain.session.game_session import GameSession
 
 
 @dataclass

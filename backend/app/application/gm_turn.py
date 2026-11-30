@@ -3,7 +3,7 @@ import logging
 from dataclasses import dataclass
 from typing import Protocol
 
-from ..game_engine import TurnRecord
+from ..domain.session.game_session import TurnRecord
 from ..schemas.gm import GMDecision
 
 

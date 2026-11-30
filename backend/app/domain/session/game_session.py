@@ -1,37 +1,11 @@
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Literal
 
-from .schemas.common import TRUST_DEPLETED, TURN_LIMIT_REACHED
-from .schemas.gm import GMDecision
-from .schemas.responses import StartResponse, TurnResponse
-
-
-@dataclass(frozen=True)
-class ChapterConfig:
-    chapter_id: str
-    opening: str
-    choices: tuple[str, ...]
-    initial_trust: Literal[50] = 50
-    initial_scene: int = 1
-    max_trust: int = 100
-    max_turn: int = 20
-
-
-CHAPTERS = {
-    "ch1_revolution": ChapterConfig(
-        chapter_id="ch1_revolution",
-        opening=(
-            "1789년 파리, 바스티유 앞에서 군중이 모여듭니다. "
-            "성문을 지키는 병사와 군중 대표가 마주 선 사이로 작은 쪽지가 당신 발밑에 떨어집니다."
-        ),
-        choices=("쪽지를 살핀다", "군중 대표에게 말을 건다", "한 걸음 물러서서 상황을 지켜본다"),
-    ),
-}
-
-
-class SessionEnded(Exception):
-    pass
+from ...schemas.gm import GMDecision
+from ...schemas.responses import StartResponse, TurnResponse
+from ..chapter.config import ChapterConfig
+from .constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
+from .exceptions import SessionEnded
 
 
 def build_asset_key(chapter_id: str, scene_id: int) -> str:
