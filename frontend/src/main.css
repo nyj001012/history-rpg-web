@@ -42,7 +42,9 @@
   --archive-paper: #e8e0cf;
   --archive-ink: #19232a;
   --archive-red: #a4261d;
+  --game-bookmark-rail: 52px;
   min-height: 100vh;
+  padding-inline-end: var(--game-bookmark-rail);
   color: var(--archive-ink);
   background-color: var(--archive-paper);
   background-image:
@@ -1450,8 +1452,8 @@
   .chat-dashboard {
     position: absolute;
     z-index: 3;
-    inset: 87px 0 0 auto;
-    width: min(100%, 380px);
+    inset: 87px var(--game-bookmark-rail) 0 auto;
+    width: min(100% - var(--game-bookmark-rail), 380px);
     padding: 20px;
     background-color: #e0d5bf;
     background-image: inherit;
@@ -1465,23 +1467,6 @@
   .chapter-chat:has(.chat-dashboard[data-open="true"]) :is(.chat-log, .chat-composer) {
     visibility: hidden;
   }
-}
-
-.ending-bookmark {
-  --bookmark-letter-spacing: 0.12em;
-  z-index: 2;
-  padding-block: 9px;
-  /* Balance the visible ends of the upright RIDIBatang glyphs. */
-  padding-inline: calc(14px - 0.8em) calc(14px + 0.8em);
-  border: 1px solid #651f1c;
-  border-right: 0;
-  background-image: linear-gradient(95deg, #e6ac6820, transparent);
-  box-shadow: -2px 3px 0 #663a3533, inset 0 0 0 2px #f4d39e1c;
-  font: 400 0.85rem/1.15 var(--font-display);
-  letter-spacing: var(--bookmark-letter-spacing);
-  text-indent: var(--bookmark-letter-spacing);
-  writing-mode: vertical-rl;
-  text-orientation: upright;
 }
 
 .game-header {
@@ -1529,32 +1514,37 @@
 }
 
 .game-header-nav {
+  position: fixed;
+  z-index: 10;
+  inset: 50% 0 auto auto;
   display: flex;
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 6px;
-  min-height: 52px;
-  padding-bottom: 4px;
-}
-
-.chat-header .game-header-nav {
-  padding-inline-start: 7px;
+  max-height: 100dvh;
+  overflow: auto;
+  transform: translateY(-50%);
 }
 
 .game-header-tab {
   position: relative;
   display: grid;
+  min-width: 44px;
   min-height: 44px;
   place-items: center;
-  padding: 7px 16px;
+  flex: none;
+  padding: 12px 7px;
   border: 1px solid var(--tab-edge);
-  border-radius: 2px 2px 7px 7px;
+  border-right: 0;
+  border-radius: 7px 0 0 7px;
   background-color: var(--tab-leather);
   background-image: linear-gradient(115deg, #f2c58d26, transparent 52%), repeating-linear-gradient(105deg, #fff2df08 0 1px, transparent 1px 4px);
   box-shadow: 0 2px 0 #39241936, inset 0 0 0 2px #f4d39e18;
   color: #fff4e1;
   font: 400 calc(0.88rem * var(--game-text-scale, 1))/1.2 var(--font-display);
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
   text-decoration: none;
   text-underline-offset: 3px;
 }
@@ -1563,7 +1553,7 @@
   position: absolute;
   inset: 4px;
   border: 1px dashed #f0cfa05e;
-  border-radius: 1px 1px 4px 4px;
+  border-radius: 4px 0 0 4px;
   content: '';
   pointer-events: none;
 }
@@ -1583,20 +1573,19 @@
 }
 
 .game-header-tab[aria-current="page"] {
-  min-height: 48px;
+  min-width: 48px;
   box-shadow: 0 3px 0 #39241950, inset 0 0 0 2px #f4d39e30;
 }
 
-.game-header :is(button, a, select, input):focus-visible,
-.ending-bookmark:focus-visible,
+.game-header :is(button, select, input):focus-visible,
 .ending-archive :is(h1, button):focus-visible {
   outline: 2px solid var(--archive-red);
   outline-offset: -3px;
 }
 
-.game-header .game-header-tab:focus-visible,
-.ending-bookmark:focus-visible {
-  outline-color: #fff7ed;
+.game-header-tab:focus-visible {
+  outline: 2px solid #fff7ed;
+  outline-offset: -3px;
 }
 
 .game-settings-dialog {
@@ -1857,18 +1846,6 @@
   padding: 24px 0;
   color: #695442;
   font: 400 calc(0.9rem * var(--game-text-scale, 1))/1.4 var(--font-pixel);
-}
-
-@media (max-width: 560px) {
-  .ending-bookmark {
-    --bookmark-letter-spacing: 0.04em;
-    position: absolute;
-    top: 72px;
-    padding: 5px 10px;
-    font-size: 0.74rem;
-    border-right: 1px solid transparent;
-    writing-mode: horizontal-tb;
-  }
 }
 
 @media (min-width: 540px) {

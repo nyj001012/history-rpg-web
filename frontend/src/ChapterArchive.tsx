@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { ChapterChat, hasChatScenario } from './ChapterChat.tsx';
-import { EndingArchiveLayout, endingArchiveHref, useGameMotionScale } from './EndingArchive.tsx';
+import { EndingArchiveLayout, GameNavigation, endingArchiveHref, useGameMotionScale } from './EndingArchive.tsx';
 
 type ChapterStatus = 'in-progress' | 'available' | 'locked';
 
@@ -269,14 +269,7 @@ export function ChapterArchive({ archive }: ChapterArchiveProps) {
 
   return (
     <div className="chapter-archive">
-      <motion.a
-        className="ending-bookmark fixed right-0 top-24 rounded-l-lg bg-red-900 text-amber-50"
-        href={endingArchiveHref}
-        whileHover={reduceMotion ? undefined : { x: -5 }}
-        transition={{ duration: 0.18 * motionScale, ease: 'easeOut' }}
-      >
-        엔딩 기록실
-      </motion.a>
+      <GameNavigation activePage="chapters" />
       <div className="archive-sheet">
         <header className="archive-header">
           <div>

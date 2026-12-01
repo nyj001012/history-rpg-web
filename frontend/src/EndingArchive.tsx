@@ -1,10 +1,35 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { ReactNode, Ref } from 'react';
+import type { MouseEvent, ReactNode, Ref } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { create } from 'zustand';
 
 export const endingArchiveHref = '#endings';
 const chapterSelectionHref = '#chapters';
+type GamePage = 'chapters' | 'chat' | 'endings';
+
+export function GameNavigation({ activePage }: { activePage: GamePage }) {
+  function keepChapterSelectionPosition(event: MouseEvent<HTMLAnchorElement>) {
+    if (activePage === 'chapters' && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+    }
+  }
+
+  return (
+    <nav className="game-header-nav" aria-label="화면 이동">
+      <a
+        className="game-header-tab game-header-tab--chapter"
+        href={chapterSelectionHref}
+        aria-current={activePage === 'chapters' ? 'page' : undefined}
+        onClick={keepChapterSelectionPosition}
+      >챕터 선택</a>
+      <a
+        className="game-header-tab game-header-tab--archive"
+        href={endingArchiveHref}
+        aria-current={activePage === 'endings' ? 'page' : undefined}
+      >엔딩 기록실</a>
+    </nav>
+  );
+}
 
 type TextSize = 'small' | 'normal' | 'large';
 type AnimationSpeed = 'slow' | 'normal' | 'fast';
@@ -72,7 +97,7 @@ export function GameHeader({
   title: ReactNode;
   headingId?: string;
   headingRef?: Ref<HTMLHeadingElement>;
-  activePage: 'chat' | 'endings';
+  activePage: Exclude<GamePage, 'chapters'>;
 }) {
   const settingsRef = useRef<HTMLDialogElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -93,10 +118,7 @@ export function GameHeader({
       <button type="button" className="game-header-control game-settings-trigger" aria-label="설정" aria-haspopup="dialog" aria-controls="game-settings" aria-expanded={settingsOpen} onClick={showSettings}>
         <HeaderIcon kind="settings" />
       </button>
-      <nav className="game-header-nav" aria-label="화면 이동">
-        <a className="game-header-tab game-header-tab--chapter" href={chapterSelectionHref}>챕터 선택</a>
-        <a className="game-header-tab game-header-tab--archive" href={endingArchiveHref} aria-current={activePage === 'endings' ? 'page' : undefined}>엔딩 기록실</a>
-      </nav>
+      <GameNavigation activePage={activePage} />
       <dialog
         id="game-settings"
         className="game-settings-dialog"
