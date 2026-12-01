@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { MouseEvent, ReactNode, Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { create } from 'zustand';
 
@@ -54,10 +54,9 @@ export function ReportIcon({ className = 'chat-status-art' }: { className?: stri
   );
 }
 
-function HeaderIcon({ kind }: { kind: 'menu' | 'settings' | 'close' }) {
+function HeaderIcon({ kind }: { kind: 'settings' | 'close' }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {kind === 'menu' && <path d="M4 6h16M4 12h16M4 18h16" />}
       {kind === 'close' && <path d="m6 6 12 12M18 6 6 18" />}
       {kind === 'settings' && <>
         <path d="m10 3-.5 2.3-1.8.8-2-1-2.6 2.6 1 2-.8 1.8L1 12l.5 2.5 2.3.5.8 1.8-1 2 2.6 2.6 2-1 1.8.8.5 2.3h3l.5-2.3 1.8-.8 2 1 2.6-2.6-1-2 .8-1.8 2.3-.5.5-2.5-2.3-.5-.8-1.8 1-2-2.6-2.6-2 1-1.8-.8-.5-2.3Z" transform="translate(1 -.5) scale(.91)" />
@@ -75,97 +74,35 @@ export function GameHeader({
   headingRef?: Ref<HTMLHeadingElement>;
   activePage: 'chat' | 'endings';
 }) {
-  const drawerRef = useRef<HTMLDialogElement>(null);
   const settingsRef = useRef<HTMLDialogElement>(null);
-  const pendingNavigationRef = useRef<string | null>(null);
-  const [openPanel, setOpenPanel] = useState<'navigation' | 'navigation-closing' | 'settings' | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { textSize, animationSpeed, music, sound, update } = useGamePreferences();
-  const motionScale = useGameMotionScale();
-  const reduceMotion = useReducedMotion();
 
-  function showPanel(panel: 'navigation' | 'settings') {
-    const dialog = panel === 'navigation' ? drawerRef.current : settingsRef.current;
+  function showSettings() {
+    const dialog = settingsRef.current;
     if (!dialog || dialog.open) return;
     dialog.showModal();
-    setOpenPanel(panel);
-  }
-
-  function finishNavigationClose() {
-    const destination = pendingNavigationRef.current;
-    pendingNavigationRef.current = null;
-    drawerRef.current?.close();
-    setOpenPanel(null);
-    if (destination) window.location.hash = destination;
-  }
-
-  function closeNavigation(destination: string | null = null) {
-    if (openPanel !== 'navigation') return;
-    pendingNavigationRef.current = destination;
-    if (reduceMotion) {
-      finishNavigationClose();
-      return;
-    }
-    setOpenPanel('navigation-closing');
-  }
-
-  function navigateFromDrawer(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    event.preventDefault();
-    closeNavigation(event.currentTarget.hash);
+    setSettingsOpen(true);
   }
 
   return (
     <header className="game-header sticky top-0 z-50">
-      <button type="button" className="game-header-control" aria-label="메뉴" aria-haspopup="dialog" aria-controls="game-navigation" aria-expanded={openPanel === 'navigation' || openPanel === 'navigation-closing'} onClick={() => showPanel('navigation')}>
-        <HeaderIcon kind="menu" />
-      </button>
       {headingId
         ? <h1 className="game-header-title" id={headingId} ref={headingRef} tabIndex={-1}>{title}</h1>
         : <p className="game-header-title">{title}</p>}
-      <button type="button" className="game-header-control" aria-label="설정" aria-haspopup="dialog" aria-controls="game-settings" aria-expanded={openPanel === 'settings'} onClick={() => showPanel('settings')}>
+      <button type="button" className="game-header-control game-settings-trigger" aria-label="설정" aria-haspopup="dialog" aria-controls="game-settings" aria-expanded={settingsOpen} onClick={showSettings}>
         <HeaderIcon kind="settings" />
       </button>
-      <dialog
-        id="game-navigation"
-        className="game-nav-dialog"
-        ref={drawerRef}
-        aria-labelledby="game-navigation-title"
-        onCancel={(event) => {
-          event.preventDefault();
-          closeNavigation();
-        }}
-        onClick={(event) => { if (event.target === event.currentTarget) closeNavigation(); }}
-      >
-        <motion.div
-          className="game-drawer"
-          initial={false}
-          animate={openPanel === 'navigation' ? 'open' : 'closed'}
-          variants={{
-            open: { x: '0%', transition: { duration: reduceMotion ? 0 : 0.3 * motionScale, ease: 'easeOut' } },
-            closed: { x: reduceMotion ? '0%' : '-100%', transition: { duration: reduceMotion ? 0 : 0.3 * motionScale, ease: 'easeIn' } },
-          }}
-          onAnimationComplete={(state) => {
-            if (state === 'closed' && openPanel === 'navigation-closing') finishNavigationClose();
-          }}
-        >
-          <div className="game-panel-heading">
-            <h2 id="game-navigation-title">메뉴</h2>
-            <button type="button" className="game-header-control" aria-label="메뉴 닫기" onClick={() => closeNavigation()}>
-              <HeaderIcon kind="close" />
-            </button>
-          </div>
-          <nav aria-label="화면 이동">
-            <a href={chapterSelectionHref} onClick={navigateFromDrawer}>챕터 선택</a>
-            <a href={endingArchiveHref} aria-current={activePage === 'endings' ? 'page' : undefined} onClick={navigateFromDrawer}>엔딩 기록실</a>
-          </nav>
-        </motion.div>
-      </dialog>
+      <nav className="game-header-nav" aria-label="화면 이동">
+        <a className="game-header-tab game-header-tab--chapter" href={chapterSelectionHref}>챕터 선택</a>
+        <a className="game-header-tab game-header-tab--archive" href={endingArchiveHref} aria-current={activePage === 'endings' ? 'page' : undefined}>엔딩 기록실</a>
+      </nav>
       <dialog
         id="game-settings"
         className="game-settings-dialog"
         ref={settingsRef}
         aria-labelledby="game-settings-title"
-        onClose={() => setOpenPanel((panel) => panel === 'settings' ? null : panel)}
+        onClose={() => { if (!settingsRef.current?.open) setSettingsOpen(false); }}
         onClick={(event) => {
           if (event.target !== event.currentTarget) return;
           const bounds = event.currentTarget.getBoundingClientRect();
