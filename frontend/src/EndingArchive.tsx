@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { ReactNode, Ref } from 'react';
+import type { MouseEvent, ReactNode, Ref } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { create } from 'zustand';
 
@@ -77,7 +77,8 @@ export function GameHeader({
 }) {
   const drawerRef = useRef<HTMLDialogElement>(null);
   const settingsRef = useRef<HTMLDialogElement>(null);
-  const [openPanel, setOpenPanel] = useState<'navigation' | 'settings' | null>(null);
+  const pendingNavigationRef = useRef<string | null>(null);
+  const [openPanel, setOpenPanel] = useState<'navigation' | 'navigation-closing' | 'settings' | null>(null);
   const { textSize, animationSpeed, music, sound, update } = useGamePreferences();
   const motionScale = useGameMotionScale();
   const reduceMotion = useReducedMotion();
@@ -89,9 +90,33 @@ export function GameHeader({
     setOpenPanel(panel);
   }
 
+  function finishNavigationClose() {
+    const destination = pendingNavigationRef.current;
+    pendingNavigationRef.current = null;
+    drawerRef.current?.close();
+    setOpenPanel(null);
+    if (destination) window.location.hash = destination;
+  }
+
+  function closeNavigation(destination: string | null = null) {
+    if (openPanel !== 'navigation') return;
+    pendingNavigationRef.current = destination;
+    if (reduceMotion) {
+      finishNavigationClose();
+      return;
+    }
+    setOpenPanel('navigation-closing');
+  }
+
+  function navigateFromDrawer(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    closeNavigation(event.currentTarget.hash);
+  }
+
   return (
     <header className="game-header sticky top-0 z-50">
-      <button type="button" className="game-header-control" aria-label="메뉴" aria-haspopup="dialog" aria-controls="game-navigation" aria-expanded={openPanel === 'navigation'} onClick={() => showPanel('navigation')}>
+      <button type="button" className="game-header-control" aria-label="메뉴" aria-haspopup="dialog" aria-controls="game-navigation" aria-expanded={openPanel === 'navigation' || openPanel === 'navigation-closing'} onClick={() => showPanel('navigation')}>
         <HeaderIcon kind="menu" />
       </button>
       {headingId
@@ -105,24 +130,33 @@ export function GameHeader({
         className="game-nav-dialog"
         ref={drawerRef}
         aria-labelledby="game-navigation-title"
-        onClose={() => setOpenPanel(null)}
-        onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}
+        onCancel={(event) => {
+          event.preventDefault();
+          closeNavigation();
+        }}
+        onClick={(event) => { if (event.target === event.currentTarget) closeNavigation(); }}
       >
         <motion.div
           className="game-drawer"
           initial={false}
-          animate={{ x: openPanel === 'navigation' || reduceMotion ? '0%' : '-100%' }}
-          transition={{ duration: reduceMotion || openPanel !== 'navigation' ? 0 : 0.3 * motionScale, ease: 'easeOut' }}
+          animate={openPanel === 'navigation' ? 'open' : 'closed'}
+          variants={{
+            open: { x: '0%', transition: { duration: reduceMotion ? 0 : 0.3 * motionScale, ease: 'easeOut' } },
+            closed: { x: reduceMotion ? '0%' : '-100%', transition: { duration: reduceMotion ? 0 : 0.3 * motionScale, ease: 'easeIn' } },
+          }}
+          onAnimationComplete={(state) => {
+            if (state === 'closed' && openPanel === 'navigation-closing') finishNavigationClose();
+          }}
         >
           <div className="game-panel-heading">
             <h2 id="game-navigation-title">메뉴</h2>
-            <button type="button" className="game-header-control" aria-label="메뉴 닫기" onClick={() => drawerRef.current?.close()}>
+            <button type="button" className="game-header-control" aria-label="메뉴 닫기" onClick={() => closeNavigation()}>
               <HeaderIcon kind="close" />
             </button>
           </div>
           <nav aria-label="화면 이동">
-            <a href={chapterSelectionHref} onClick={() => drawerRef.current?.close()}>챕터 선택</a>
-            <a href={endingArchiveHref} aria-current={activePage === 'endings' ? 'page' : undefined} onClick={() => drawerRef.current?.close()}>엔딩 기록실</a>
+            <a href={chapterSelectionHref} onClick={navigateFromDrawer}>챕터 선택</a>
+            <a href={endingArchiveHref} aria-current={activePage === 'endings' ? 'page' : undefined} onClick={navigateFromDrawer}>엔딩 기록실</a>
           </nav>
         </motion.div>
       </dialog>
@@ -131,7 +165,7 @@ export function GameHeader({
         className="game-settings-dialog"
         ref={settingsRef}
         aria-labelledby="game-settings-title"
-        onClose={() => setOpenPanel(null)}
+        onClose={() => setOpenPanel((panel) => panel === 'settings' ? null : panel)}
         onClick={(event) => {
           if (event.target !== event.currentTarget) return;
           const bounds = event.currentTarget.getBoundingClientRect();
