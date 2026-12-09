@@ -3,7 +3,8 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 
 
-def test_game_session_can_start_and_finish_without_gemini(monkeypatch):
+def test_game_session_can_start_and_finish_without_gemini(monkeypatch, publish_assets):
+    publish_assets("ch1_revolution_scene_01", "ch1_revolution_scene_08")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with TestClient(create_app()) as client:
         start = client.post("/api/game/start", json={"chapter_id": "ch1_revolution"})
@@ -25,3 +26,28 @@ def test_game_session_can_start_and_finish_without_gemini(monkeypatch):
             assert result["ending"] == expected_ending
 
         assert client.post("/api/game/turn", json=action).status_code == 409
+
+
+def test_be_asset_01_registration_and_fallback_priority(asset_registry, publish_assets, tmp_path):
+    from app.domain.session.scene_assets import record_asset_generation_result, resolve_asset_key
+
+    chapter = "ch1_revolution"
+    requested = f"{chapter}_scene_02"
+    chapter_fallback = f"{chapter}_scene_08"
+    opening = f"{chapter}_scene_01"
+    global_slot = "default_scene_02"
+    publish_assets(chapter_fallback, opening, global_slot)
+
+    record_asset_generation_result(requested, None)
+    assert requested not in asset_registry
+    record_asset_generation_result(requested, tmp_path / f"{requested}.png")
+    assert requested not in asset_registry
+    assert resolve_asset_key(chapter, 2) == chapter_fallback
+    assert resolve_asset_key(chapter, 2, asset_registry - {chapter_fallback}) == opening
+    assert resolve_asset_key(chapter, 2, asset_registry - {chapter_fallback, opening}) == global_slot
+    assert resolve_asset_key(chapter, 2, set()) == "default_scene_08"
+
+    publish_assets(requested)
+    record_asset_generation_result(requested, None)
+    assert requested in asset_registry
+    assert resolve_asset_key(chapter, 2) == requested

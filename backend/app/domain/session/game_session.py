@@ -6,10 +6,8 @@ from ...schemas.responses import StartResponse, TurnResponse
 from ..chapter.config import ChapterConfig
 from .constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
 from .exceptions import SessionEnded
-
-
-def build_asset_key(chapter_id: str, scene_id: int) -> str:
-    return f"{chapter_id}_scene_{scene_id:02d}"
+from .scene_assets import build_asset_key as build_asset_key
+from .scene_assets import resolve_asset_key
 
 
 @dataclass(frozen=True)
@@ -43,7 +41,7 @@ class GameSession:
             narrative=self.chapter.opening,
             current_trust=self.chapter.initial_trust,
             scene_id=self.chapter.initial_scene,
-            asset_key=build_asset_key(self.chapter.chapter_id, self.chapter.initial_scene),
+            asset_key=resolve_asset_key(self.chapter.chapter_id, self.chapter.initial_scene),
             choices=list(self.chapter.choices),
         )
 
@@ -70,7 +68,7 @@ class GameSession:
             trust_delta=trust - self.current_trust,
             current_trust=trust,
             scene_id=decision.scene_id,
-            asset_key=build_asset_key(self.chapter.chapter_id, decision.scene_id),
+            asset_key=resolve_asset_key(self.chapter.chapter_id, decision.scene_id),
             ending=ending,
             choices=list(decision.choices) if ending is None else [],
         )
