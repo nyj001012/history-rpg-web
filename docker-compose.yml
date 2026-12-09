@@ -22,7 +22,23 @@ services:
       - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
+  mongodb:
+    image: mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USER:-history}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD:-history-dev}
+      MONGO_INITDB_DATABASE: ${MONGODB_DB_NAME:-history_rpg}
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
 volumes:
   mariadb_data:
   redis_data:
+  mongodb_data:
