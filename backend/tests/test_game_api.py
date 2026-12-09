@@ -51,7 +51,8 @@ def turn(client, session_id, player_input='군중과 이야기를 나눈다'):
     return response.json()
 
 
-def test_be_01_start_and_first_turn():
+def test_be_01_start_and_first_turn(publish_assets):
+    publish_assets(f'{CHAPTER}_scene_01', f'{CHAPTER}_scene_02')
     result = decision(tendency='radical', trust_delta=7)
     gm = FakeGemini(result)
     with TestClient(main.create_app(gm_transport=gm)) as client:
@@ -99,7 +100,8 @@ def test_be_01_start_and_first_turn():
 
 
 @pytest.mark.parametrize('error', [TimeoutError, ConnectionError])
-def test_be_02_transient_errors_fall_back_after_three_calls(error):
+def test_be_02_transient_errors_fall_back_after_three_calls(error, publish_assets):
+    publish_assets(f'{CHAPTER}_scene_08')
     gm = FakeGemini(error(), error(), error(), decision())
     with TestClient(main.create_app(gm_transport=gm)) as client:
         session_id = start(client)['session_id']
@@ -129,6 +131,22 @@ def test_be_02_transient_errors_fall_back_after_three_calls(error):
     assert context['turn'] == 2
     assert len(context['recent_history']) == 1
     assert context['recent_history'][0]['player_input'] == action
+
+
+def test_be_asset_01_start_and_turn_keep_scene_ids_with_missing_png(publish_assets):
+    from app.domain.session.scene_assets import record_asset_generation_result
+
+    fallback = f'{CHAPTER}_scene_08'
+    publish_assets(fallback)
+    record_asset_generation_result(f'{CHAPTER}_scene_01', None)
+    record_asset_generation_result(f'{CHAPTER}_scene_02', None)
+
+    gm = FakeGemini(decision(scene_id=2))
+    with TestClient(main.create_app(gm_transport=gm)) as client:
+        opening = start(client)
+        assert (opening['scene_id'], opening['asset_key']) == (1, fallback)
+        result = turn(client, opening['session_id'])
+        assert (result['scene_id'], result['asset_key']) == (2, fallback)
 
 
 @pytest.mark.parametrize('failures', [1, 2])

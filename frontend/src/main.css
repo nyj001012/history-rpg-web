@@ -718,6 +718,96 @@
   overflow-x: clip;
 }
 
+.chat-scene-wrap {
+  padding: 5px 12px 10px;
+}
+
+.chat-scene {
+  position: relative;
+  width: min(100%, 31rem, 47dvh);
+  margin-inline: auto;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 2px solid var(--archive-ink);
+  background: var(--archive-ink);
+}
+
+.chat-scene img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.chat-scene-fallback {
+  background:
+    repeating-linear-gradient(116deg, transparent 0 19%, #19232a 19.5% 21%, transparent 21.5% 36%),
+    repeating-conic-gradient(from 28deg at 44% 38%,
+      #19232a 0deg 3deg, #a86238 3deg 47deg,
+      #19232a 47deg 51deg, #477075 51deg 85deg,
+      #19232a 85deg 89deg, #793e50 89deg 126deg);
+}
+
+.chat-scene-caption {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 5px 8px;
+  background: #19232aeb;
+  color: var(--chat-light-paper);
+  font-size: calc(0.75rem * var(--game-text-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.chat-scene-caption code {
+  font-size: 0.9em;
+}
+
+.chat-ending {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 12px 16px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-light-paper);
+  font-size: calc(0.95rem * var(--game-text-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.chat-ending h2 {
+  color: var(--archive-red);
+  font-weight: 700;
+}
+
+.chat-game-status,
+.chat-game-error {
+  margin-bottom: 7px;
+  font-size: calc(0.85rem * var(--game-text-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.chat-game-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  color: var(--archive-red);
+}
+
+.chat-game-button {
+  padding: 4px 9px;
+  border: 1px solid var(--chat-line);
+  background: var(--chat-light-paper);
+  color: var(--archive-ink);
+}
+
+.chat-game-button:hover {
+  background: #ded2ba;
+}
+
 .chat-status {
   display: flex;
   align-items: center;
@@ -991,7 +1081,7 @@
   white-space: nowrap;
 }
 
-.chat-suggestions button:hover {
+.chat-suggestions button:not(:disabled):hover {
   background: #ded2ba;
 }
 
@@ -1464,7 +1554,7 @@
     display: none;
   }
 
-  .chapter-chat:has(.chat-dashboard[data-open="true"]) :is(.chat-log, .chat-composer) {
+  .chapter-chat:has(.chat-dashboard[data-open="true"]) :is(.chat-log, .chat-composer, .chat-scene-wrap) {
     visibility: hidden;
   }
 }

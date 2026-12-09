@@ -1,5 +1,6 @@
-import React, { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, useAnimationControls } from 'framer-motion';
+import { GameApiError, startGame, submitTurn, type StartResponse, type TurnResponse } from './api/gameApi';
 import { GameHeader, ReportIcon, useGameTextSize } from './EndingArchive.tsx';
 
 function InfluenceIcon() {
@@ -204,22 +205,25 @@ export function hasChatScenario(chapterId: string) {
   return Object.hasOwn(scenarios, chapterId);
 }
 
+const BACKEND_CHAPTER_MAP = { 'french-revolution': 'ch1_revolution' } as const;
+
 type StatName = '신뢰도' | (typeof statTypes)[number]['name'];
 
 type ChatStatusProps = {
   scenario: Scenario;
-  trust: number;
+  trust: number | null;
+  trustCaption?: string;
   penaltyCount: number;
   reduceMotion: boolean;
   showDashboard: boolean;
   onToggleDashboard: () => void;
 };
 
-function ChatStatus({ scenario, trust, penaltyCount, reduceMotion, showDashboard, onToggleDashboard }: ChatStatusProps) {
+function ChatStatus({ scenario, trust, trustCaption = scenario.trustCaption, penaltyCount, reduceMotion, showDashboard, onToggleDashboard }: ChatStatusProps) {
   const [selection, setSelection] = useState<{ name: StatName; penaltyCount: number }>({ name: '신뢰도', penaltyCount: 0 });
   const selected = selection.penaltyCount === penaltyCount ? selection.name : '신뢰도';
   const shake = useAnimationControls();
-  const trustStatus = { icon: <CredibilityMedalIcon />, name: '신뢰도', value: trust, description: scenario.trustCaption } as const;
+  const trustStatus = { icon: <CredibilityMedalIcon />, name: '신뢰도', value: trust, description: trustCaption } as const;
   const statuses = [
     trustStatus,
     ...statTypes.map(({ index, ...type }) => ({ ...type, ...scenario.stats[index] })),
@@ -237,19 +241,23 @@ function ChatStatus({ scenario, trust, penaltyCount, reduceMotion, showDashboard
 
   return (
     <motion.div className="chat-status" role="group" aria-label="현재 상태" animate={shake}>
-      <div
-        className="chat-trust"
-        role="meter"
-        aria-label={activeName}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={value}
-        aria-valuetext={`${value}, ${description}`}
-      >
-        <span className="chat-trust-fill" style={{ width: `${value}%` }} />
-        <span className="chat-trust-score">{activeName} {value}</span>
-        <span className="chat-trust-caption">{description}</span>
-      </div>
+      {value === null ? (
+        <div className="chat-trust"><span className="chat-trust-score">신뢰도 표시 대기</span></div>
+      ) : (
+        <div
+          className="chat-trust"
+          role="meter"
+          aria-label={activeName}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={value}
+          aria-valuetext={`${value}, ${description}`}
+        >
+          <span className="chat-trust-fill" style={{ width: `${value}%` }} />
+          <span className="chat-trust-score">{activeName} {value}</span>
+          <span className="chat-trust-caption">{description}</span>
+        </div>
+      )}
       {statuses.map(({ icon, name }) => (
         <button
           key={name}
@@ -402,6 +410,7 @@ const revealDuration = 2400;
 const revealMotionDuration = 320;
 const freeInterrupts = 5;
 const interruptPenalty = 10;
+const maxPlayerInputLength = 500;
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
 const getReducedMotion = () => window.matchMedia(reducedMotionQuery).matches;
 
@@ -460,7 +469,6 @@ function updateConversation(state: Conversation, event: ConversationEvent): Conv
   }
   log.push({ kind: 'player', text: event.text, interrupted });
 
-  // Local replies stand in for the future chat API.
   const reply = interrupted
     ? ['당신의 외침에 상대가 말을 멈춥니다.', '잠시 정적이 흐르고 상대는 당신을 바라봅니다.']
     : ['상대가 당신의 말을 듣고 잠시 생각에 잠깁니다.', '이윽고 상대가 다시 당신을 바라봅니다.'];
@@ -478,6 +486,132 @@ function updateConversation(state: Conversation, event: ConversationEvent): Conv
     interruptCount,
     turnCount: state.turnCount + 1,
   };
+}
+
+type BackendGame = {
+  session: StartResponse | TurnResponse | null;
+  log: ChatEntry[];
+  phase: 'starting' | 'ready' | 'submitting';
+  failure: { message: string; action: string | null } | null;
+};
+
+const startingGame: BackendGame = { session: null, log: [], phase: 'starting', failure: null };
+
+function gameErrorMessage(error: unknown) {
+  return error instanceof GameApiError ? error.message : '게임 서버의 응답을 읽을 수 없습니다.';
+}
+
+function useBackendGame(chapterId: string | undefined, setting: string | undefined) {
+  const [game, setGame] = useState(startingGame);
+  const request = useRef<AbortController | null>(null);
+
+  const start = useCallback(async () => {
+    if (!chapterId || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setGame(startingGame);
+
+    try {
+      const session = await startGame(chapterId, controller.signal);
+      if (request.current !== controller) return;
+      setGame({
+        session,
+        log: [{ kind: 'opening', setting: setting ?? '', text: session.narrative }],
+        phase: 'ready',
+        failure: null,
+      });
+    } catch (error) {
+      if (request.current !== controller) return;
+      setGame({
+        ...startingGame,
+        phase: 'ready',
+        failure: { message: gameErrorMessage(error), action: null },
+      });
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
+  }, [chapterId, setting]);
+
+  useEffect(() => {
+    void start();
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [start]);
+
+  const { session } = game;
+  const ending = session && 'ending' in session ? session.ending : null;
+  const canSubmit = session !== null && ending === null && game.phase === 'ready';
+
+  async function play(action: string) {
+    if (!canSubmit || !session || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setGame((current) => ({
+      ...current,
+      log: current.failure?.action === action ? current.log : [...current.log, { kind: 'player', text: action }],
+      phase: 'submitting',
+      failure: null,
+    }));
+
+    try {
+      const response = await submitTurn(session.session_id, action, controller.signal);
+      if (request.current !== controller) return;
+      const entries: ChatEntry[] = [{ kind: 'narrative', text: response.narrative }];
+      if (response.trust_delta !== 0) {
+        const change = response.trust_delta > 0 ? '상승했습니다.' : '하락했습니다.';
+        entries.push({ kind: 'history', text: `신뢰도가 ${Math.abs(response.trust_delta)} ${change}` });
+      }
+      setGame((current) => ({
+        session: response,
+        log: [...current.log, ...entries],
+        phase: 'ready',
+        failure: null,
+      }));
+    } catch (error) {
+      if (request.current !== controller) return;
+      setGame((current) => ({
+        ...current,
+        phase: 'ready',
+        failure: { message: gameErrorMessage(error), action },
+      }));
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
+  }
+
+  return { ...game, ending, canSubmit, start, play };
+}
+
+const sceneSlots = [
+  '대성공, 군림', '위기, 도망', '투옥, 절망', '선동, 카리스마', '대혼돈, 아수라장',
+  '몰락, 처형', '굴복, 타협', '허무, 방관', '조력, 헌신', '추방, 유배',
+];
+
+function SceneBanner({ assetKey, sceneId }: { assetKey: string; sceneId: number }) {
+  const [failed, setFailed] = useState(false);
+  const slot = sceneSlots[sceneId - 1];
+  const caption = <div className="chat-scene-caption">
+    <span>장면 {sceneId}</span>
+    <strong>{slot}</strong>
+    <code>{assetKey}</code>
+  </div>;
+
+  return (
+    <div className="chat-scene-wrap">
+      {failed ? (
+        <section className="chat-scene chat-scene-fallback" aria-label="장면 이미지 대체 카드">
+          {caption}
+        </section>
+      ) : (
+        <figure className="chat-scene">
+          <img src={`/assets/scenes/${assetKey}.png`} alt={slot} onError={() => setFailed(true)} />
+          <figcaption>{caption}</figcaption>
+        </figure>
+      )}
+    </div>
+  );
 }
 
 function ChatLogEntry({ entry, reduceMotion }: { entry: ChatEntry; reduceMotion: boolean }) {
@@ -520,9 +654,20 @@ function ChatLogEntry({ entry, reduceMotion }: { entry: ChatEntry; reduceMotion:
 
 export function ChapterChat({ chapter }: ChapterChatProps) {
   const scenario = hasChatScenario(chapter.id) ? scenarios[chapter.id] : undefined;
+  const backendChapterId = Object.hasOwn(BACKEND_CHAPTER_MAP, chapter.id)
+    ? BACKEND_CHAPTER_MAP[chapter.id as keyof typeof BACKEND_CHAPTER_MAP]
+    : undefined;
+  const usesBackend = backendChapterId !== undefined;
+  const game = useBackendGame(backendChapterId, scenario?.setting);
   const [draft, setDraft] = useState('');
-  const [conversation, dispatch] = useReducer(updateConversation, scenario, startConversation);
-  const { reveal, log, trust, interruptCount, turnCount } = conversation;
+  const [conversation, dispatch] = useReducer(updateConversation, usesBackend ? undefined : scenario, startConversation);
+  const { reveal, interruptCount, turnCount } = conversation;
+  const log = usesBackend ? game.log : conversation.log;
+  const trust = usesBackend ? game.session?.current_trust ?? null : conversation.trust;
+  const suggestions = usesBackend ? game.session?.choices ?? [] : scenario?.suggestions ?? [];
+  const draftAction = draft.trim();
+  const inputDisabled = usesBackend && (!game.session || game.ending !== null);
+  const inputTooLong = usesBackend && [...draftAction].length > maxPlayerInputLength;
   const isAnimating = reveal !== null;
   const reduceMotion = useSyncExternalStore(subscribeToReducedMotion, getReducedMotion);
   const [showDashboard, setShowDashboard] = useState(false);
@@ -575,8 +720,9 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
 
   useEffect(() => {
     const element = logRef.current;
-    if (turnCount && followLog.current && element) element.scrollTop = element.scrollHeight;
-  }, [log, turnCount]);
+    const hasPlayerAction = usesBackend ? log.length > 1 : turnCount > 0;
+    if (hasPlayerAction && followLog.current && element) element.scrollTop = element.scrollHeight;
+  }, [log, turnCount, usesBackend]);
 
   useEffect(() => {
     const element = dialogRef.current;
@@ -586,6 +732,10 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
   }, [dialog]);
 
   function chooseSuggestion(text: string) {
+    if (usesBackend) {
+      submitBackendAction(text);
+      return;
+    }
     if (isAnimating) return;
     setDraft(text);
     const textarea = textareaRef.current;
@@ -625,12 +775,44 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
     delete event.currentTarget.dataset.dragging;
   }
 
+  function submitBackendAction(text: string) {
+    const action = text.trim();
+    if (!game.canSubmit || !action) return;
+    if ([...action].length > maxPlayerInputLength) {
+      setDraft(text);
+      return;
+    }
+    followLog.current = true;
+    void game.play(action);
+    setDraft('');
+  }
+
+  function restartBackendGame() {
+    followLog.current = true;
+    if (logRef.current) logRef.current.scrollTop = 0;
+    setDraft('');
+    void game.start();
+  }
+
+  function retryBackendGame() {
+    const action = game.failure?.action;
+    if (!action) {
+      restartBackendGame();
+      return;
+    }
+    followLog.current = true;
+    void game.play(action);
+  }
+
   function submitAction(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const action = draft.trim();
-    if (!action || !scenario) return;
+    if (usesBackend) {
+      submitBackendAction(draft);
+      return;
+    }
+    if (!draftAction || !scenario) return;
     followLog.current = true;
-    dispatch({ kind: 'submit', text: action, scenario });
+    dispatch({ kind: 'submit', text: draftAction, scenario });
     setDraft('');
     textareaRef.current?.focus();
   }
@@ -658,11 +840,13 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
           <ChatStatus
             scenario={scenario}
             trust={trust}
+            trustCaption={usesBackend ? '현재 신뢰도' : undefined}
             penaltyCount={Math.max(0, interruptCount - freeInterrupts)}
             reduceMotion={reduceMotion}
             showDashboard={showDashboard}
             onToggleDashboard={() => setShowDashboard((previous) => !previous)}
           />
+          {game.session && <SceneBanner key={game.session.asset_key} assetKey={game.session.asset_key} sceneId={game.session.scene_id} />}
         </div>
 
         <div
@@ -676,11 +860,27 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
             followLog.current = scrollHeight - scrollTop - clientHeight <= 24;
           }}
         >
-          <div className="chat-date-marker">{scenario.day}</div>
+          <div className="chat-date-marker">{scenario.day}{game.session && `, ${game.session.turn}턴`}</div>
           {log.map((entry, index) => <ChatLogEntry key={index} entry={entry} reduceMotion={reduceMotion} />)}
+          {game.session && game.ending !== null && (
+            <section className="chat-ending" aria-labelledby="chat-ending-heading">
+              <h2 id="chat-ending-heading">엔딩</h2>
+              <p>{game.ending}</p>
+              <p>최종 신뢰도 {game.session.current_trust}, {game.session.turn}턴</p>
+              <button className="chat-game-button" type="button" onClick={restartBackendGame}>처음부터 다시 시작</button>
+            </section>
+          )}
         </div>
 
         <form className="chat-composer" onSubmit={submitAction}>
+          {usesBackend && game.phase === 'starting' && <p className="chat-game-status" role="status">게임을 시작하는 중입니다.</p>}
+          {usesBackend && game.phase === 'submitting' && <p className="chat-game-status" role="status">턴 응답을 기다리는 중입니다.</p>}
+          {game.failure && (
+            <div className="chat-game-error">
+              <p role="alert">{game.failure.action === null ? '게임을 시작하지 못했습니다.' : '행동을 처리하지 못했습니다.'} {game.failure.message}</p>
+              <button className="chat-game-button" type="button" onClick={retryBackendGame}>다시 시도</button>
+            </div>
+          )}
           <div className="chat-suggestions-slot">
             <motion.div
               ref={suggestionsRef}
@@ -706,8 +906,8 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
               animate={{ y: isAnimating && !reduceMotion ? '100%' : '0%', opacity: isAnimating ? 0 : 1 }}
               transition={{ duration: reduceMotion ? 0 : 0.32, ease: easeOutExpo }}
             >
-              {scenario.suggestions.map((text, index) => (
-                <button key={text} type="button" disabled={isAnimating} onClick={() => chooseSuggestion(text)}>
+              {suggestions.map((text, index) => (
+                <button key={`${index}-${text}`} type="button" disabled={isAnimating || (usesBackend && !game.canSubmit)} onClick={() => chooseSuggestion(text)}>
                   <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span> {text}
                 </button>
               ))}
@@ -720,23 +920,28 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
               ref={textareaRef}
               rows={1}
               value={draft}
+              disabled={inputDisabled}
+              readOnly={usesBackend && game.phase === 'submitting'}
+              aria-invalid={inputTooLong || undefined}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={handleComposerKey}
               placeholder="당신의 행동을 입력하세요..."
               aria-describedby="chat-composer-note"
             />
-            <button className="chat-submit" type="submit">
+            <button className="chat-submit" type="submit" disabled={usesBackend && (!game.canSubmit || !draftAction || inputTooLong)}>
               <span aria-hidden="true">➤</span> 실행
             </button>
           </div>
-          <p id="chat-composer-note" className="chat-composer-note">입력한 행동은 되돌릴 수 없습니다. 아마도요.</p>
+          <p id="chat-composer-note" className="chat-composer-note">
+            {inputTooLong ? `행동을 ${maxPlayerInputLength}자 이내로 입력하세요.` : '입력한 행동은 되돌릴 수 없습니다. 아마도요.'}
+          </p>
         </form>
       </section>
       <ChatDashboard open={showDashboard} scenario={scenario} />
       <button className="chat-help" type="button" aria-label="도움말" onClick={() => setDialog('help')}>?</button>
       <dialog ref={dialogRef} className="chat-dialog" aria-labelledby="chat-dialog-heading" onClose={() => setDialog('')}>
         <h2 id="chat-dialog-heading">도움말</h2>
-        <p>예시 행동을 누르면 입력창에 담깁니다. 문장을 고친 뒤 실행을 누를 수 있습니다.</p>
+        <p>{usesBackend ? '예시 행동을 누르면 바로 실행합니다. 직접 입력한 행동은 실행 버튼으로 보낼 수 있습니다.' : '예시 행동을 누르면 입력창에 담깁니다. 문장을 고친 뒤 실행을 누를 수 있습니다.'}</p>
         <form method="dialog"><button type="submit">닫기</button></form>
       </dialog>
     </main>
