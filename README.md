@@ -1,17 +1,21 @@
 # 대체역사 시뮬레이터
 
-React/Vite와 FastAPI로 분리한 웹 게임 모노레포. 첫 단계에서는 브라우저에서 API 연결을 확인할 수 있다. MariaDB와 Redis는 로컬 개발 서비스로 준비되어 있으며, 인증, 저장, Gemini 게임 진행과 엔딩 아카이브는 후속 구현 범위다.
+React/Vite와 FastAPI로 분리한 웹 게임 모노레포. 첫 단계에서는 브라우저에서 API 연결을 확인할 수 있다. MariaDB, Redis, MongoDB는 로컬 개발 서비스로 준비되어 있으며, 인증, 저장, Gemini 게임 진행과 엔딩 아카이브는 후속 구현 범위다.
 
 ## 로컬 실행
 
 Docker Compose v2, Python 3.11, Node.js 18이 필요하다. 아래 명령은 Bash 기준이다.
 
-프로젝트 루트에서 데이터 서비스를 시작한다. 기본 개발 계정은 `history`, 데이터베이스는 `history_rpg`다. 비밀번호는 `MARIADB_PASSWORD`와 `MARIADB_ROOT_PASSWORD` 환경 변수로 설정한다. 두 서비스는 로컬 루프백에만 연결된다.
+프로젝트 루트에서 데이터 서비스를 시작한다. MariaDB의 기본 개발 계정은 `history`, 데이터베이스는 `history_rpg`다. 비밀번호는 `MARIADB_PASSWORD`와 `MARIADB_ROOT_PASSWORD` 환경 변수로 설정한다. 데이터 서비스의 포트는 로컬 루프백에만 바인딩된다.
 
 ```bash
 docker compose up -d --wait
 docker compose ps
 ```
+
+MongoDB는 `127.0.0.1:27017`에서 접속할 수 있으며 기본 데이터베이스는 `history_rpg`다. 로컬 접속 URI(`MONGODB_URI`)와 데이터베이스 이름(`MONGODB_DB_NAME`)의 예시 값은 `backend/.env.example`에 있다.
+
+MongoDB 전환은 #42에서 단계적으로 진행한다. 백엔드는 전환이 완료되는 #46까지 MariaDB를 계속 사용하며, 로컬 환경에서는 MongoDB와 MariaDB를 함께 실행한다.
 
 첫 번째 터미널에서 FastAPI를 실행한다.
 
