@@ -13,7 +13,7 @@ docker compose up -d --wait
 docker compose ps
 ```
 
-MongoDB는 `127.0.0.1:27017`에서 접속할 수 있으며 기본 데이터베이스는 `history_rpg`다. 로컬 접속 URI(`MONGODB_URI`)와 데이터베이스 이름(`MONGODB_DB_NAME`)의 예시 값은 `backend/.env.example`에 있다.
+MongoDB는 `127.0.0.1:27017`에서 접속할 수 있으며 기본 데이터베이스는 `history_rpg`다. 로컬 접속 URI(`DB_URI`)와 데이터베이스 이름(`DB_NAME`)의 예시 값은 `backend/.env.example`에 있다.
 
 MongoDB 전환은 #42에서 단계적으로 진행한다. 백엔드는 전환이 완료되는 #46까지 MariaDB를 계속 사용하며, 로컬 환경에서는 MongoDB와 MariaDB를 함께 실행한다.
 
