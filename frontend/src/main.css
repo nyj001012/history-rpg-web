@@ -1541,12 +1541,23 @@
   background-image: linear-gradient(115deg, #f2c58d26, transparent 52%), repeating-linear-gradient(105deg, #fff2df08 0 1px, transparent 1px 4px);
   box-shadow: 0 2px 0 #39241936, inset 0 0 0 2px #f4d39e18;
   color: #fff4e1;
-  font: 400 calc(0.88rem * var(--game-text-scale, 1))/1.2 var(--font-display);
-  white-space: nowrap;
-  writing-mode: vertical-rl;
-  text-orientation: upright;
+  font: 400 calc(0.88rem * var(--game-text-scale, 1))/1 var(--font-display);
   text-decoration: none;
-  text-underline-offset: 3px;
+}
+
+.game-header-tab-label,
+.game-header-tab-word {
+  display: grid;
+  justify-items: center;
+}
+
+.game-header-tab-label {
+  position: relative;
+  gap: 0.4em;
+}
+
+.game-header-tab-word {
+  gap: 0.08em;
 }
 
 .game-header-tab::before {
@@ -1563,13 +1574,22 @@
   --tab-leather: #583824;
 }
 
+.game-header-tab--chapter .game-header-tab-label {
+  /* 글자 모양 때문에 위로 치우쳐 보이는 부분을 보정합니다. */
+  inset-block-start: 0.17em;
+}
+
 .game-header-tab--archive {
   --tab-edge: #462029;
   --tab-leather: #672c37;
 }
 
-.game-header-tab:is(:hover, :focus-visible, [aria-current="page"]) {
-  text-decoration: underline;
+.game-header-tab:is(:hover, :focus-visible, [aria-current="page"]) .game-header-tab-label::after {
+  position: absolute;
+  inset: 0 -5px 0 auto;
+  width: 1px;
+  background: currentColor;
+  content: '';
 }
 
 .game-header-tab[aria-current="page"] {

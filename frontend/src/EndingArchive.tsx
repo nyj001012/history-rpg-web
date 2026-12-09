@@ -7,6 +7,21 @@ export const endingArchiveHref = '#endings';
 const chapterSelectionHref = '#chapters';
 type GamePage = 'chapters' | 'chat' | 'endings';
 
+function GameNavigationLabel({ label }: { label: string }) {
+  return (
+    <>
+      <span className="sr-only">{label}</span>
+      <span className="game-header-tab-label" aria-hidden="true">
+        {label.split(' ').map((word) => (
+          <span className="game-header-tab-word" key={word}>
+            {Array.from(word, (letter, index) => <span key={index}>{letter}</span>)}
+          </span>
+        ))}
+      </span>
+    </>
+  );
+}
+
 export function GameNavigation({ activePage }: { activePage: GamePage }) {
   function keepChapterSelectionPosition(event: MouseEvent<HTMLAnchorElement>) {
     if (activePage === 'chapters' && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
@@ -21,12 +36,16 @@ export function GameNavigation({ activePage }: { activePage: GamePage }) {
         href={chapterSelectionHref}
         aria-current={activePage === 'chapters' ? 'page' : undefined}
         onClick={keepChapterSelectionPosition}
-      >챕터 선택</a>
+      >
+        <GameNavigationLabel label="챕터 선택" />
+      </a>
       <a
         className="game-header-tab game-header-tab--archive"
         href={endingArchiveHref}
         aria-current={activePage === 'endings' ? 'page' : undefined}
-      >엔딩 기록실</a>
+      >
+        <GameNavigationLabel label="엔딩 기록실" />
+      </a>
     </nav>
   );
 }
