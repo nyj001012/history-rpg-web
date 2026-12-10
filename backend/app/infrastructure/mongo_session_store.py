@@ -1,0 +1,250 @@
+from asyncio import AbstractEventLoop, CancelledError, Lock, get_running_loop
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from secrets import token_urlsafe
+from typing import Any
+from weakref import WeakKeyDictionary, WeakValueDictionary
+
+from bson import ObjectId
+from pymongo import DESCENDING
+from pymongo.asynchronous.database import AsyncDatabase
+
+from ..domain.chapter.config import ChapterConfig
+from ..domain.chapter.constants import CHAPTERS
+from ..domain.documents import (
+    COLLECTION_CLEAR_ENDINGS,
+    COLLECTION_PLAY_LOGS,
+    COLLECTION_PLAYTHROUGHS,
+    ClearEndingDocument,
+    PlayLogDocument,
+    PlaythroughDocument,
+)
+from ..domain.session.exceptions import SessionNotFound
+from ..domain.session.game_session import GameSession, TurnRecord
+from ..schemas.responses import TurnResponse
+
+
+# Stores on the same event loop share locks without retaining idle session IDs.
+_SESSION_LOCKS: WeakKeyDictionary[
+    AbstractEventLoop, WeakValueDictionary[str, Lock]
+] = WeakKeyDictionary()
+
+
+def _session_lock(session_id: str) -> Lock:
+    loop = get_running_loop()
+    locks = _SESSION_LOCKS.get(loop)
+    if locks is None:
+        locks = WeakValueDictionary()
+        _SESSION_LOCKS[loop] = locks
+    lock = locks.get(session_id)
+    if lock is None:
+        lock = Lock()
+        locks[session_id] = lock
+    return lock
+
+
+def _session_state(session: GameSession) -> dict[str, int | str | None]:
+    return {
+        "turn": session.turn,
+        "current_trust": session.current_trust,
+        "scene_id": session.scene_id,
+        "ending": session.ending,
+    }
+
+
+def _play_log(record: TurnRecord, created_at: datetime) -> PlayLogDocument:
+    response = record.response
+    return PlayLogDocument(
+        playthrough_id=response.session_id,
+        chapter_id=response.chapter_id,
+        turn_number=record.turn,
+        player_input=record.player_input,
+        narrative=response.narrative,
+        tendency=response.tendency,
+        trust_delta=response.trust_delta,
+        scene_id=response.scene_id,
+        asset_key=response.asset_key,
+        choices=response.choices,
+        payload={"current_trust": response.current_trust, "ending": response.ending},
+        created_at=created_at,
+    )
+
+
+def _turn_record(log: PlayLogDocument) -> TurnRecord:
+    return TurnRecord(
+        turn=log.turn_number,
+        player_input=log.player_input,
+        response=TurnResponse(
+            session_id=log.playthrough_id,
+            chapter_id=log.chapter_id,
+            turn=log.turn_number,
+            narrative=log.narrative,
+            tendency=log.tendency,
+            trust_delta=log.trust_delta,
+            current_trust=log.payload["current_trust"],
+            scene_id=log.scene_id,
+            asset_key=log.asset_key,
+            ending=log.payload["ending"],
+            choices=log.choices,
+        ),
+    )
+
+
+class MongoSessionStore:
+    def __init__(
+        self, database: AsyncDatabase, chapters: Mapping[str, ChapterConfig] = CHAPTERS
+    ) -> None:
+        self._chapters = chapters
+        self._playthroughs = database[COLLECTION_PLAYTHROUGHS]
+        self._play_logs = database[COLLECTION_PLAY_LOGS]
+        self._clear_endings = database[COLLECTION_CLEAR_ENDINGS]
+
+    async def create(
+        self, chapter: ChapterConfig, user_id: str = "anonymous"
+    ) -> GameSession:
+        session = GameSession(token_urlsafe(32), chapter)
+        now = datetime.now(UTC)
+        playthrough = PlaythroughDocument(
+            playthrough_id=session.session_id,
+            user_id=user_id,
+            chapter_id=chapter.chapter_id,
+            status="active",
+            started_at=now,
+            updated_at=now,
+            state=_session_state(session),
+        )
+        await self._playthroughs.insert_one(playthrough.model_dump())
+        return session
+
+    @asynccontextmanager
+    async def locked(self, session_id: str) -> AsyncIterator[GameSession]:
+        async with _session_lock(session_id):
+            row = await self._playthroughs.find_one({"playthrough_id": session_id})
+            if row is None:
+                raise SessionNotFound
+            playthrough = PlaythroughDocument.model_validate(row)
+            session = await self._restore(playthrough)
+            previous_turn = session.turn
+
+            yield session
+
+            if session.turn > previous_turn:
+                records = [
+                    record for record in session.recent_history
+                    if record.turn > previous_turn
+                ]
+                if len(records) != session.turn - previous_turn:
+                    raise ValueError("The session no longer holds every new turn record")
+                await self._save_turns(session, previous_turn, records)
+
+    async def _restore(self, playthrough: PlaythroughDocument) -> GameSession:
+        session = GameSession(
+            playthrough.playthrough_id,
+            self._chapters[playthrough.chapter_id],
+        )
+        session.turn = playthrough.state["turn"]
+        session.current_trust = playthrough.state["current_trust"]
+        session.scene_id = playthrough.state["scene_id"]
+        session.ending = playthrough.state["ending"]
+        logs = await (
+            self._play_logs.find(
+                {
+                    "playthrough_id": session.session_id,
+                    "turn_number": {"$lte": session.turn},
+                }
+            )
+            .sort("turn_number", DESCENDING)
+            .limit(4)
+            .to_list()
+        )
+        session.recent_history.extend(
+            _turn_record(PlayLogDocument.model_validate(log)) for log in reversed(logs)
+        )
+        return session
+
+    async def _save_turns(
+        self, session: GameSession, previous_turn: int, records: Sequence[TurnRecord]
+    ) -> None:
+        now = datetime.now(UTC)
+        state = _session_state(session)
+        logs = [
+            {"_id": ObjectId(), **_play_log(record, now).model_dump()}
+            for record in records
+        ]
+        ending = self._ending_document(session, now)
+        changes: dict[str, Any] = {"state": state, "updated_at": now}
+        if ending is not None:
+            changes.update(status="completed", finished_at=now)
+
+        pending_ending_id = None
+        state_write_uncertain = False
+        try:
+            await self._play_logs.insert_many(logs)
+            if ending is not None:
+                pending_ending_id = ending["_id"]
+                await self._clear_endings.insert_one(ending)
+
+            # Advance the committed turn only after both dependent writes succeed.
+            state_write_uncertain = True
+            result = await self._playthroughs.update_one(
+                {"playthrough_id": session.session_id, "state.turn": previous_turn},
+                {"$set": changes},
+            )
+            state_write_uncertain = False
+            if result.matched_count != 1:
+                raise RuntimeError("The stored session changed while saving the turn")
+        except (Exception, CancelledError) as error:
+            if state_write_uncertain:
+                try:
+                    committed = await self._playthroughs.find_one(
+                        {
+                            "playthrough_id": session.session_id,
+                            "state.turn": {"$gte": session.turn},
+                        },
+                        {"_id": 1},
+                    )
+                except Exception as read_error:
+                    error.add_note(f"Could not confirm the saved turn: {read_error}")
+                    raise error from read_error
+                if committed is not None:
+                    # The state update reached MongoDB even though the caller lost
+                    # its acknowledgment. Preserve the logs for that saved state.
+                    raise
+            await self._remove_pending_writes(
+                [log["_id"] for log in logs], pending_ending_id, error
+            )
+            raise
+
+    @staticmethod
+    def _ending_document(
+        session: GameSession, cleared_at: datetime
+    ) -> dict[str, Any] | None:
+        if session.ending is None:
+            return None
+        document = ClearEndingDocument(
+            playthrough_id=session.session_id,
+            chapter_id=session.chapter.chapter_id,
+            ending_code=session.ending,
+            # The domain only supplies an ending code at this point.
+            ending_title=session.ending,
+            final_stats=_session_state(session),
+            real_history_diff="",
+            cleared_at=cleared_at,
+        )
+        return {"_id": ObjectId(), **document.model_dump()}
+
+    async def _remove_pending_writes(
+        self, log_ids: list[ObjectId], ending_id: ObjectId | None, error: BaseException
+    ) -> None:
+        # Each generated ID belongs to this attempt, including writes whose
+        # acknowledgments may have been lost.
+        try:
+            await self._play_logs.delete_many({"_id": {"$in": log_ids}})
+        except Exception as cleanup_error:
+            error.add_note(f"Could not remove pending turn logs: {cleanup_error}")
+        if ending_id is not None:
+            try:
+                await self._clear_endings.delete_one({"_id": ending_id})
+            except Exception as cleanup_error:
+                error.add_note(f"Could not remove the pending ending: {cleanup_error}")
