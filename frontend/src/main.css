@@ -199,12 +199,23 @@
   transform: rotate(7deg);
 }
 
+.chapter-cover,
+.chapter-scene {
+  display: block;
+  aspect-ratio: 1.48;
+}
+
+.chapter-cover-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .chapter-scene {
   position: relative;
-  display: block;
   overflow: hidden;
   isolation: isolate;
-  aspect-ratio: 1.48;
   background: radial-gradient(ellipse at 52% 26%, #bca47d, #9f8a66 82%);
 }
 

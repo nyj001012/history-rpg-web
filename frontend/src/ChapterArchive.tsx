@@ -12,6 +12,7 @@ type Chapter = {
   year: number;
   place: string;
   scene: string;
+  coverImage?: string;
   status: ChapterStatus;
 };
 
@@ -66,6 +67,7 @@ export const mockArchive: ChapterArchiveData = {
       year: 1789,
       place: '파리, 프랑스',
       scene: 'gate',
+      coverImage: '/assets/chapters/ch1_revolution.png',
       status: 'in-progress',
     },
     {
@@ -135,6 +137,39 @@ const chapterImageVariants = {
   hover: { x: 2, rotate: 1.2 },
 };
 
+function ChapterCover({ chapter, isHovered = false }: { chapter: Chapter; isHovered?: boolean }) {
+  const { coverImage, scene } = chapter;
+  const [failedCoverImage, setFailedCoverImage] = useState<string>();
+  const showCoverImage = coverImage && coverImage !== failedCoverImage;
+
+  return (
+    <motion.span
+      className={showCoverImage ? 'chapter-cover' : `chapter-scene chapter-scene--${scene}`}
+      aria-hidden="true"
+      animate={isHovered ? 'hover' : 'rest'}
+      variants={chapterImageVariants}
+      transition={{ duration: 0.55, ease: easeOutElastic }}
+    >
+      {showCoverImage ? (
+        <img
+          className="chapter-cover-image"
+          src={coverImage}
+          alt=""
+          draggable={false}
+          onError={() => setFailedCoverImage(coverImage)}
+        />
+      ) : (
+        <>
+          <span className="scene-landmark" />
+          <span className="scene-figure scene-figure--left" />
+          <span className="scene-figure scene-figure--middle" />
+          <span className="scene-figure scene-figure--right" />
+        </>
+      )}
+    </motion.span>
+  );
+}
+
 function ChapterCard({ chapter, selected, onSelect, reduceMotion }: ChapterCardProps) {
   const [isHovered, setIsHovered] = useState(false);
   const locked = chapter.status === 'locked' || !hasChatScenario(chapter.id);
@@ -169,18 +204,7 @@ function ChapterCard({ chapter, selected, onSelect, reduceMotion }: ChapterCardP
           animate={{ opacity: selected ? 0 : 1 }}
           transition={transition}
         >
-          <motion.span
-            className={`chapter-scene chapter-scene--${chapter.scene}`}
-            aria-hidden="true"
-            animate={isHovered ? 'hover' : 'rest'}
-            variants={chapterImageVariants}
-            transition={{ duration: 0.55, ease: easeOutElastic }}
-          >
-            <span className="scene-landmark" />
-            <span className="scene-figure scene-figure--left" />
-            <span className="scene-figure scene-figure--middle" />
-            <span className="scene-figure scene-figure--right" />
-          </motion.span>
+          <ChapterCover chapter={chapter} isHovered={isHovered} />
           <span className="chapter-stamp">{statusLabels[chapter.status]}</span>
         </motion.span>
         <span className="chapter-caption">
@@ -364,12 +388,7 @@ export function ChapterArchive({ archive }: ChapterArchiveProps) {
                       layoutId={`chapter-image-${selectedChapter.id}`}
                       transition={motionTransition}
                     >
-                      <span className={`chapter-scene chapter-scene--${selectedChapter.scene}`} aria-hidden="true">
-                        <span className="scene-landmark" />
-                        <span className="scene-figure scene-figure--left" />
-                        <span className="scene-figure scene-figure--middle" />
-                        <span className="scene-figure scene-figure--right" />
-                      </span>
+                      <ChapterCover chapter={selectedChapter} />
                       <span className="chapter-stamp">{statusLabels[selectedChapter.status]}</span>
                     </motion.span>
                     <h2 id="chapter-confirm-title" className="chapter-confirm-title">
