@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 
 from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
-from .config import GeminiSettings
+from .config import GeminiSettings, MongoSettings
 from .domain.chapter.constants import CHAPTERS
 from .domain.session.exceptions import SessionEnded, SessionNotFound
 from .infrastructure.gemini import (
@@ -13,6 +13,9 @@ from .infrastructure.gemini import (
     create_gemini_client,
     create_gemini_transport,
 )
+from .infrastructure.mongo_session_store import MongoSessionStore
+from .infrastructure.mongodb import create_mongo_client, get_database
+from .infrastructure.mongodb_indexes import ensure_indexes
 from .infrastructure.session_store import SessionStore
 from .logger import configure_logging
 from .schemas.requests import StartRequest, TurnRequest
@@ -28,26 +31,38 @@ def create_app(gm_transport: GMTransport | None = None) -> FastAPI:
     async def lifespan(server: FastAPI) -> AsyncIterator[None]:
         configure_logging()
         settings = GeminiSettings.from_environment()
-        server.state.game_sessions = SessionStore()
-        if gm_transport is not None or not settings.api_key:
-            server.state.gm_provider = (
-                GeminiProvider(gm_transport, settings.timeout_seconds)
-                if gm_transport is not None
-                else None
-            )
-            yield
-            return
-
-        client = create_gemini_client(settings)
+        mongo_settings = MongoSettings.from_environment()
+        mongo_client = create_mongo_client(mongo_settings) if mongo_settings.uri else None
         try:
-            async with client.aio:
-                transport = create_gemini_transport(client, settings.model)
-                server.state.gm_provider = GeminiProvider(
-                    transport, settings.timeout_seconds
+            if mongo_client is None:
+                server.state.game_sessions = SessionStore()
+            else:
+                database = get_database(mongo_client, mongo_settings)
+                await ensure_indexes(database)
+                server.state.game_sessions = MongoSessionStore(database)
+
+            if gm_transport is not None or not settings.api_key:
+                server.state.gm_provider = (
+                    GeminiProvider(gm_transport, settings.timeout_seconds)
+                    if gm_transport is not None
+                    else None
                 )
                 yield
+                return
+
+            client = create_gemini_client(settings)
+            try:
+                async with client.aio:
+                    transport = create_gemini_transport(client, settings.model)
+                    server.state.gm_provider = GeminiProvider(
+                        transport, settings.timeout_seconds
+                    )
+                    yield
+            finally:
+                client.close()
         finally:
-            client.close()
+            if mongo_client is not None:
+                await mongo_client.close()
 
     server = FastAPI(title="대체역사 시뮬레이터", lifespan=lifespan)
     server.add_api_route("/api/health", health, methods=["GET"])
@@ -62,8 +77,12 @@ def create_app(gm_transport: GMTransport | None = None) -> FastAPI:
         chapter = CHAPTERS.get(body.chapter_id)
         if chapter is None:
             raise HTTPException(status_code=404, detail="지원하지 않는 챕터입니다.")
-        store: SessionStore = request.app.state.game_sessions
-        return store.create(chapter).opening_response()
+        store: SessionStore | MongoSessionStore = request.app.state.game_sessions
+        if isinstance(store, MongoSessionStore):
+            session = await store.create(chapter)
+        else:
+            session = store.create(chapter)
+        return session.opening_response()
 
     @server.post(
         "/api/game/turn",
@@ -75,7 +94,7 @@ def create_app(gm_transport: GMTransport | None = None) -> FastAPI:
         operation_id="playTurn",
     )
     async def play_turn(body: TurnRequest, request: Request) -> TurnResponse:
-        store: SessionStore = request.app.state.game_sessions
+        store: SessionStore | MongoSessionStore = request.app.state.game_sessions
         provider: GMProvider | None = request.app.state.gm_provider
         try:
             async with store.locked(body.session_id) as session:
