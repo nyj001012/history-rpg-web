@@ -1,20 +1,4 @@
 services:
-  mariadb:
-    image: mariadb:latest
-    environment:
-      MARIADB_DATABASE: history_rpg
-      MARIADB_USER: history
-      MARIADB_PASSWORD: ${MARIADB_PASSWORD:-${MYSQL_PASSWORD:-history-dev}}
-      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-${MYSQL_ROOT_PASSWORD:-history-root-dev}}
-    ports:
-      - "127.0.0.1:3306:3306"
-    volumes:
-      - mariadb_data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
   redis:
     image: redis:latest
     command: ["redis-server", "--appendonly", "yes"]
@@ -39,6 +23,5 @@ services:
       retries: 12
 
 volumes:
-  mariadb_data:
   redis_data:
   mongodb_data:
