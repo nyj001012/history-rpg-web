@@ -30,7 +30,7 @@ def test_gemini_defaults_without_env_file(env_file):
     settings = GeminiSettings.from_environment()
 
     assert settings.api_key == ""
-    assert settings.model == "gemini-2.5-flash"
+    assert settings.model == "gemini-4-hydrogen"
     assert settings.timeout_seconds == 20.0
 
 

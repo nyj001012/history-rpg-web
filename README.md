@@ -27,7 +27,7 @@ cp .env.example .env
 FastAPI는 실행 디렉터리에 관계없이 `backend/.env`를 읽는다. 같은 키가 OS 환경 변수에 있으면 그 값을 사용한다.
 
 - `GEMINI_API_KEY`에 Gemini Developer API 키를 입력한다. 비어 있으면 서버의 기본 지문을 사용한다.
-- `GEMINI_MODEL`의 기본값은 `gemini-2.5-flash`다.
+- `GEMINI_MODEL`의 기본값은 `gemini-4-hydrogen`다.
 - `GEMINI_TIMEOUT_SECONDS`의 기본값은 `20`초다. 값을 지정할 때는 유한한 양수를 입력한다.
 
 설정을 마친 뒤 같은 터미널에서 FastAPI를 실행한다.
