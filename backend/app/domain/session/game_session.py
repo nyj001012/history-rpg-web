@@ -68,7 +68,11 @@ class GameSession:
             trust_delta=trust - self.current_trust,
             current_trust=trust,
             scene_id=decision.scene_id,
-            asset_key=resolve_asset_key(self.chapter.chapter_id, decision.scene_id),
+            asset_key=resolve_asset_key(
+                self.chapter.chapter_id,
+                decision.scene_id,
+                variant="madness" if decision.tendency == "madness" else None,
+            ),
             ending=ending,
             choices=list(decision.choices) if ending is None else [],
         )

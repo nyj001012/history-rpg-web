@@ -1,4 +1,5 @@
 from pathlib import Path
+from re import fullmatch
 from threading import Lock
 from typing import AbstractSet
 
@@ -10,15 +11,30 @@ _REGISTRY_LOCK = Lock()
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-def build_asset_key(chapter_id: str, scene_id: int) -> str:
-    return f"{chapter_id}_scene_{scene_id:02d}"
+def build_asset_key(chapter_id: str, scene_id: int, variant: str | None = None) -> str:
+    base_key = f"{chapter_id}_scene_{scene_id:02d}"
+    if variant is None or not variant.strip():
+        return base_key
+    if fullmatch(r"[a-z0-9_]+", variant) is None:
+        raise ValueError("Invalid scene asset variant")
+    return f"{base_key}_{variant}"
 
 
 def resolve_asset_key(
     chapter_id: str,
     scene_id: int,
     available_assets: AbstractSet[str] = REGISTERED_ASSET_KEYS,
+    variant: str | None = None,
 ) -> str:
+    if variant is not None and variant.strip():
+        try:
+            variant_key = build_asset_key(chapter_id, scene_id, variant)
+        except ValueError:
+            pass
+        else:
+            if variant_key in available_assets:
+                return variant_key
+
     candidates = (
         build_asset_key(chapter_id, scene_id),
         build_asset_key(chapter_id, 8),
