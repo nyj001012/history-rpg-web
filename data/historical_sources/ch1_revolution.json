@@ -1,0 +1,275 @@
+[
+  {
+    "source_id": "ch1_revolution_src_001",
+    "chapter_id": "ch1_revolution",
+    "sequence": 1,
+    "event_date_label": "1789년 5월 5일",
+    "event_sort_key": "1789-05-05",
+    "title": "베르사유 삼부회 소집과 표결 방식 분쟁",
+    "summary": "루이 16세가 재정 위기를 해결하기 위해 베르사유에서 성직자, 귀족, 제3신분의 대표가 모이는 삼부회를 열었다. 제3신분은 대표 수를 늘렸지만 신분별로 한 표씩 행사하면 수적 우위를 살릴 수 없었으므로 세 신분이 함께 모여 대표 한 사람당 한 표를 행사할 것을 요구했다.",
+    "excerpt": "시에예스의 팸플릿 요지. 제3신분은 사회의 생산과 공적 직무를 떠받치면서도 정치적 대표권을 충분히 보장받지 못했다. 제3신분이 요구한 것은 정치에서 정당한 몫을 갖는 일이었다.",
+    "source_type": "primary",
+    "key_figures": ["루이 16세", "에마뉘엘조제프 시에예스", "자크 네케르"],
+    "tags": ["삼부회", "재정 위기", "제3신분", "표결 방식"],
+    "citations": [
+      {
+        "source_name": "제3신분이란 무엇인가 (Qu'est-ce que le Tiers-État?)",
+        "author": "에마뉘엘조제프 시에예스",
+        "published_year": "1789"
+      },
+      {
+        "source_name": "프랑스 혁명의 기원 (Quatre-Vingt-Neuf)",
+        "author": "조르주 르페브르",
+        "published_year": "1939"
+      }
+    ]
+  },
+  {
+    "source_id": "ch1_revolution_src_002",
+    "chapter_id": "ch1_revolution",
+    "sequence": 2,
+    "event_date_label": "1789년 6월 20일",
+    "event_sort_key": "1789-06-20",
+    "title": "국민의회 결성과 테니스 코트의 서약",
+    "summary": "6월 17일 제3신분과 일부 성직자 대표가 국민의회를 결성했다. 20일 회의장에 들어가지 못한 의원들은 인근 죄드폼 경기장에 모여 헌법을 세울 때까지 의회를 해산하지 않겠다고 서약했다.",
+    "excerpt": "서약서 요지. 국민의회 의원들은 왕국의 헌법이 마련되어 확고히 자리 잡을 때까지 흩어지지 않으며, 상황에 따라 장소를 옮겨서라도 회의를 계속한다.",
+    "source_type": "primary",
+    "key_figures": ["장실뱅 바이이", "장조제프 무니에", "에마뉘엘조제프 시에예스"],
+    "tags": ["국민의회", "테니스 코트의 서약", "헌법", "베르사유"],
+    "citations": [
+      {
+        "source_name": "테니스 코트의 서약서 (Serment du Jeu de paume)",
+        "author": "국민의회",
+        "published_year": "1789",
+        "url": "https://www.assemblee-nationale.fr/dyn/histoire-et-patrimoine/revolution-francaise/assemblee-nationale-constituante"
+      },
+      {
+        "source_name": "프랑스 의회 의사록 (Archives parlementaires, 제8권)",
+        "author": "국민의회",
+        "published_year": "1789",
+        "note": "6월 17일과 20일 회의 기록의 작성 연도. 제8권은 1875년에 간행되었다."
+      }
+    ]
+  },
+  {
+    "source_id": "ch1_revolution_src_003",
+    "chapter_id": "ch1_revolution",
+    "sequence": 3,
+    "event_date_label": "1789년 7월 11일",
+    "event_sort_key": "1789-07-11",
+    "title": "자크 네케르 파면과 파리 봉기 조짐",
+    "summary": "루이 16세가 재무장관 자크 네케르를 파면했다. 이튿날 소식이 파리에 전해지자 시민들은 수도 주변의 왕실 병력과 파면을 국민의회에 대한 압박으로 해석했다. 카미유 데물랭은 팔레루아얄에 모인 군중에게 저항을 촉구했다.",
+    "excerpt": "미슐레의 서술 요지. 파면 소식이 퍼지면서 파리의 정치적 불안이 커졌다. 팔레루아얄에서 시작된 집회와 시위는 왕실 병력이 개입할 수 있다는 두려움 속에서 시민들의 집단 행동으로 이어졌다.",
+    "source_type": "secondary",
+    "key_figures": ["자크 네케르", "루이 16세", "카미유 데물랭"],
+    "tags": ["네케르 파면", "팔레루아얄", "파리", "시민 동원"],
+    "citations": [
+      {
+        "source_name": "프랑스 혁명사 (Histoire de la Révolution française)",
+        "author": "쥘 미슐레",
+        "published_year": "1847",
+        "note": "연속 간행의 첫해."
+      }
+    ]
+  },
+  {
+    "source_id": "ch1_revolution_src_004",
+    "chapter_id": "ch1_revolution",
+    "sequence": 4,
+    "event_date_label": "1789년 7월 14일",
+    "event_sort_key": "1789-07-14",
+    "title": "바스티유 감옥 습격과 함락",
+    "summary": "왕실 병력의 개입을 우려한 파리 시민들은 무기와 화약을 확보하려 했다. 무기를 얻은 군중이 화약을 보관한 바스티유로 향했고, 수비대와의 교전 끝에 요새가 함락됐다. 왕권을 상징하던 감옥의 함락은 파리의 권력 관계를 바꾸었다.",
+    "excerpt": "의회 기록 요지. 파리의 소요에 관한 보고를 받으며 회의를 이어 가던 국민의회에 노아이유 자작이 바스티유 함락을 알렸다. 의원들은 사태를 국왕에게 전할 대표단을 보내기로 했다.",
+    "source_type": "primary",
+    "key_figures": ["베르나르르네 드 로네", "피에르오귀스탱 윌랭", "루이마리 드 노아이유"],
+    "tags": ["바스티유", "파리 봉기", "왕권", "국민의회"],
+    "citations": [
+      {
+        "source_name": "프랑스 의회 의사록 (Archives parlementaires, 제8권)",
+        "author": "국민제헌의회",
+        "published_year": "1789",
+        "note": "7월 14일 회의 기록의 작성 연도. 제8권은 1875년에 간행되었다."
+      },
+      {
+        "source_name": "시민들 (Citizens: A Chronicle of the French Revolution)",
+        "author": "사이먼 샤마",
+        "published_year": "1989"
+      }
+    ]
+  },
+  {
+    "source_id": "ch1_revolution_src_005",
+    "chapter_id": "ch1_revolution",
+    "sequence": 5,
+    "event_date_label": "1789년 8월 4~11일",
+    "event_sort_key": "1789-08-04",
+    "title": "8월 4일 법령과 봉건적 특권 폐지",
+    "summary": "농촌의 봉기와 대공포가 번지자 국민제헌의회는 8월 4일 밤 봉건적 특권을 폐지하기로 했다. 11일까지 조항을 정리하면서 인신에 부과되던 일부 의무는 무상으로 폐지했고, 토지에 결부된 일부 부담에는 보상금을 내고 소멸시키는 절차를 남겼다.",
+    "excerpt": "법령 요지. 의회는 봉건제를 폐지하고 신분에 따른 조세 특권을 없앴다. 인신적 예속에서 비롯된 권리는 보상 없이 폐지하며, 그 밖의 일부 봉건 부담은 상환 대상으로 삼는다.",
+    "source_type": "primary",
+    "key_figures": ["루이마리 드 노아이유", "아르망 데지레 드 비녜로 뒤 플레시 다귀용"],
+    "tags": ["8월 법령", "봉건제", "특권 폐지", "대공포"],
+    "citations": [
+      {
+        "source_name": "1789년 8월 4일~11일 국민제헌의회 법령 (Décrets des 4-11 août 1789)",
+        "author": "국민제헌의회",
+        "published_year": "1789"
+      }
+    ]
+  },
+  {
+    "source_id": "ch1_revolution_src_006",
+    "chapter_id": "ch1_revolution",
+    "sequence": 6,
+    "event_date_label": "1789년 8월 26일",
+    "event_sort_key": "1789-08-26",
+    "title": "인간과 시민의 권리 선언 채택",
+    "summary": "국민제헌의회는 17개 조항으로 된 인간과 시민의 권리 선언을 채택했다. 선언은 자유와 법 앞의 평등, 국민에게 있는 주권, 의견과 표현의 자유, 재산권 등을 헌법의 원칙으로 제시했다.",
+    "excerpt": "선언 제1조와 제3조 요지. 인간은 자유롭고 권리에서 평등하게 태어나며 그 상태를 유지한다. 모든 주권의 원천은 국민에게 있다.",
+    "source_type": "primary",
+    "key_figures": ["라파예트", "에마뉘엘조제프 시에예스"],
+    "tags": ["인권 선언", "국민주권", "법 앞의 평등", "헌법"],
+    "citations": [
+      {
+        "source_name": "인간과 시민의 권리 선언 (Déclaration des droits de l'homme et du citoyen)",
+        "author": "국민제헌의회",
+        "published_year": "1789"
+      }
+    ]
+  },
+  {
+    "source_id": "ch1_revolution_src_007",
+    "chapter_id": "ch1_revolution",
+    "sequence": 7,
+    "event_date_label": "1789년 10월 5~6일",
+    "event_sort_key": "1789-10-05",
+    "title": "베르사유 여성 행진과 왕실의 파리 이주",
+    "summary": "10월 5일 식량 부족과 빵값에 항의한 파리 여성들이 베르사유로 행진했고, 라파예트가 이끄는 국민방위대가 뒤따랐다. 이튿날 아침 궁전에서 충돌이 벌어진 뒤 왕실은 파리로 이동하여 튈르리 궁전에 거처를 정했다.",
+    "excerpt": "샤틀레 조사 기록 요지. 베르사유에서 밤을 보낸 행진 참가자들과 왕실 경비대 사이의 긴장은 6일 아침 궁전에서 벌어진 충돌로 이어졌다. 조사 기록에는 당시 현장에 있던 증인들의 진술이 수록되어 있다.",
+    "source_type": "primary",
+    "key_figures": ["루이 16세", "마리 앙투아네트", "라파예트", "스타니슬라스 마야르"],
+    "tags": ["여성 행진", "식량 위기", "베르사유", "튈르리 궁전"],
+    "citations": [
+      {
+        "source_name": "1789년 10월 5~6일 사건 샤틀레 재판소 조사 기록 (Procédure criminelle instruite au Châtelet de Paris)",
+        "author": "파리 샤틀레 재판소",
+        "published_year": "1790",
+        "url": "https://books.google.fr/books?id=cYP2opkB2n8C"
+      }
+    ]
+  },
+  {
+    "source_id": "ch1_revolution_src_008",
+    "chapter_id": "ch1_revolution",
+    "sequence": 8,
+    "event_date_label": "1791년 6월 20~21일",
+    "event_sort_key": "1791-06-20",
+    "title": "바렌 도주 사건과 국왕 권위 실추",
+    "summary": "루이 16세 일가는 6월 20일 밤 파리에서 비밀리에 출발했으나 바렌에서 붙잡혔고, 6월 25일 파리로 돌아왔다. 국왕이 떠나면서 남긴 선언에는 혁명 이후의 정치 질서에 대한 비판이 담겨 있었다. 도주 실패와 선언의 공개는 국왕이 입헌군주제를 지지한다는 믿음을 흔들었다.",
+    "excerpt": "국왕 선언 요지. 루이 16세는 파리로 옮겨진 뒤 자신의 행동이 제약됐으며, 자유로운 의사로 결정할 수 없는 상태에서 혁명기의 조치들을 승인해야 했다고 주장했다.",
+    "source_type": "primary",
+    "key_figures": ["루이 16세", "마리 앙투아네트", "장바티스트 드루에"],
+    "tags": ["바렌 도주", "입헌군주제", "왕실", "공화주의"],
+    "citations": [
+      {
+        "source_name": "1791년 6월 20일 루이 16세의 전 프랑스 국민에게 보내는 선언 (Déclaration du roi adressée à tous les Français)",
+        "author": "루이 16세",
+        "published_year": "1791"
+      }
+    ]
+  },
+  {
+    "source_id": "ch1_revolution_src_009",
+    "chapter_id": "ch1_revolution",
+    "sequence": 9,
+    "event_date_label": "1792년 4월 20일",
+    "event_sort_key": "1792-04-20",
+    "title": "오스트리아 선전포고와 혁명 전쟁 개시",
+    "summary": "입법의회는 루이 16세의 제안을 받아 합스부르크 군주 프란츠에게 선전포고했다. 오스트리아와의 전쟁은 혁명 전쟁의 시작이 되었고, 전황이 악화하면서 왕실이 적국과 내통한다는 의혹이 커졌다.",
+    "excerpt": "선전포고 법령 요지. 입법의회는 국왕의 정식 제안을 심의한 뒤 프랑스가 보헤미아와 헝가리의 국왕과 전쟁 상태에 들어감을 선언했다.",
+    "source_type": "primary",
+    "key_figures": ["루이 16세", "샤를프랑수아 뒤무리에", "프란츠"],
+    "tags": ["선전포고", "오스트리아", "입법의회", "혁명 전쟁"],
+    "citations": [
+      {
+        "source_name": "1792년 4월 20일 입법의회 선전포고 법령 (Décret portant déclaration de guerre au roi de Bohême et de Hongrie)",
+        "author": "입법의회",
+        "published_year": "1792"
+      }
+    ]
+  },
+  {
+    "source_id": "ch1_revolution_src_010",
+    "chapter_id": "ch1_revolution",
+    "sequence": 10,
+    "event_date_label": "1792년 8월 10일",
+    "event_sort_key": "1792-08-10",
+    "title": "튈르리 궁전 습격과 왕정 정지",
+    "summary": "파리 구역의 봉기 세력과 지방에서 온 연맹군이 튈르리 궁전을 습격했다. 루이 16세 일가는 입법의회로 피신했다. 입법의회는 국왕의 직무를 정지하고 새 헌정 질서를 결정할 국민공회를 소집하기로 했다.",
+    "excerpt": "입법의회 의사록 요지. 국민공회가 새 체제를 결정할 때까지 행정권 수장의 직무를 잠정 정지하고 국민공회 대표를 선출하도록 했다.",
+    "source_type": "primary",
+    "key_figures": ["루이 16세", "마리 앙투아네트", "앙투안조제프 상테르"],
+    "tags": ["튈르리 궁전", "8월 10일 봉기", "왕정 정지", "국민공회"],
+    "citations": [
+      {
+        "source_name": "프랑스 의회 의사록 (Archives parlementaires, 제47권)",
+        "author": "입법의회",
+        "published_year": "1792",
+        "note": "8월 10일 회의 기록의 작성 연도."
+      },
+      {
+        "source_name": "프랑스 혁명사 (Précis d'histoire de la Révolution française)",
+        "author": "알베르 소불",
+        "published_year": "1962"
+      }
+    ]
+  },
+  {
+    "source_id": "ch1_revolution_src_011",
+    "chapter_id": "ch1_revolution",
+    "sequence": 11,
+    "event_date_label": "1792년 9월 21~22일",
+    "event_sort_key": "1792-09-21",
+    "title": "국민공회 개원과 프랑스 제1공화국 수립",
+    "summary": "9월 21일 국민공회는 첫 회의에서 왕정을 폐지했다. 이튿날부터 공문서에 프랑스 공화국 원년을 표기하기로 하면서 왕정 폐지가 새 정치 체제의 출범으로 이어졌다.",
+    "excerpt": "국민공회 의사록 요지. 21일 국민공회는 프랑스에서 왕정을 폐지한다고 의결했다. 22일에는 국가의 공문서에 프랑스 공화국 원년이라는 날짜를 사용하도록 했다.",
+    "source_type": "primary",
+    "key_figures": ["제롬 페티옹 드 빌뇌브", "장마리 콜로 데르부아", "앙리 그레구아르"],
+    "tags": ["국민공회", "왕정 폐지", "제1공화국", "공화국 원년"],
+    "citations": [
+      {
+        "source_name": "국민공회 의사록 (Procès-verbal de la Convention nationale, 1792년 9월 21~22일)",
+        "author": "국민공회",
+        "published_year": "1792",
+        "url": "https://www.assemblee-nationale.fr/dyn/histoire-et-patrimoine/revolution-francaise/la-convention-nationale-et-la-fin-de-la-royaute"
+      }
+    ]
+  },
+  {
+    "source_id": "ch1_revolution_src_012",
+    "chapter_id": "ch1_revolution",
+    "sequence": 12,
+    "event_date_label": "1793년 1월 21일",
+    "event_sort_key": "1793-01-21",
+    "title": "루이 16세 처형과 공포정치의 서막",
+    "summary": "국민공회 재판에서 사형을 선고받은 루이 16세는 파리 혁명광장에서 처형됐다. 이후 대외 전쟁과 국내 반란으로 위기가 심화되자 국민공회는 4월 6일 공안위원회를 설치했고, 이 위원회는 뒤이어 공포정치기의 핵심 기관이 되었다.",
+    "excerpt": "공식 기록 요지. 국민공회 결정에 따라 루이 카페의 사형이 1월 21일 집행됐다. 4월 6일 별도의 법령은 공안위원회에 임시 집행평의회의 업무를 감독하고 방위에 필요한 긴급 조치를 취할 권한을 부여했다.",
+    "source_type": "primary",
+    "key_figures": ["루이 16세", "앙투안조제프 상테르"],
+    "tags": ["루이 16세 재판", "국민공회", "공안위원회", "공포정치"],
+    "citations": [
+      {
+        "source_name": "루이 카페 재판 및 처형 공식 기록 (Procès-verbal de l'exécution de Louis Capet)",
+        "author": "국민공회",
+        "published_year": "1793",
+        "note": "국민공회가 사형을 의결했고, 집행에 입회한 관리들이 처형 조서를 작성했다."
+      },
+      {
+        "source_name": "1793년 4월 6일 공안위원회 설치 법령 (Décret portant création du Comité de salut public)",
+        "author": "국민공회",
+        "published_year": "1793"
+      }
+    ]
+  }
+]
