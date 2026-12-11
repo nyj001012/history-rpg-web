@@ -4,6 +4,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from ..domain.documents import (
     COLLECTION_CHAPTERS,
     COLLECTION_CLEAR_ENDINGS,
+    COLLECTION_HISTORICAL_SOURCES,
     COLLECTION_PLAY_LOGS,
     COLLECTION_PLAYTHROUGHS,
     COLLECTION_USERS,
@@ -36,6 +37,11 @@ _COLLECTION_INDEXES = {
     ],
     COLLECTION_CLEAR_ENDINGS: [
         IndexModel([("playthrough_id", ASCENDING)], unique=True),
+    ],
+    COLLECTION_HISTORICAL_SOURCES: [
+        IndexModel([("source_id", ASCENDING)], unique=True),
+        IndexModel([("chapter_id", ASCENDING), ("sequence", ASCENDING)], unique=True),
+        IndexModel([("chapter_id", ASCENDING), ("event_sort_key", ASCENDING)]),
     ],
 }
 
