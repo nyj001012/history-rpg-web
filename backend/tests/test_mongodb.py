@@ -26,6 +26,11 @@ EXPECTED_INDEXES = {
         (("playthrough_id", 1), ("turn_number", 1)): {"unique": True},
     },
     "clear_endings": {(("playthrough_id", 1),): {"unique": True}},
+    "historical_sources": {
+        (("source_id", 1),): {"unique": True},
+        (("chapter_id", 1), ("sequence", 1)): {"unique": True},
+        (("chapter_id", 1), ("event_sort_key", 1)): {"unique": False},
+    },
 }
 
 
@@ -64,7 +69,7 @@ async def _check_index_initialization(uri):
 
 
 def test_ensure_indexes_is_idempotent():
-    """BE-45-02 and BE-45-03 use a disposable MongoDB database when configured."""
+    """BE-45-02, BE-45-03, and BE-67-06 use a disposable MongoDB database."""
     uri = os.environ.get("DB_TEST_URI")
     if uri is None:
         pytest.skip("Set DB_TEST_URI to run the MongoDB integration test.")

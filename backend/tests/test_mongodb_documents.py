@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from pydantic import ValidationError
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
 
@@ -65,3 +66,95 @@ def test_mongo_client_and_database_use_configured_options():
             await client.close()
 
     asyncio.run(verify_client_and_database())
+
+
+@pytest.fixture
+def historical_source_data():
+    return {
+        "source_id": "letter-1789-07-14",
+        "chapter_id": "ch1_revolution",
+        "sequence": 1,
+        "event_date_label": "1789년 7월 14일",
+        "event_sort_key": "1789-07-14",
+        "title": "당일 기록",
+        "summary": "사건이 발생한 날에 남은 기록을 정리했다.",
+        "excerpt": "목격자의 기록을 발췌했다.",
+        "source_type": "primary",
+        "key_figures": ["기록자"],
+        "tags": ["편지", "프랑스 혁명"],
+        "citations": [
+            {
+                "source_name": "목격자의 편지",
+                "author": "기록자",
+                "published_year": "1789",
+                "url": "https://example.com/letter",
+                "note": "2쪽",
+            },
+            {
+                "source_name": "보존 문서 목록",
+                "author": None,
+                "published_year": None,
+                "url": None,
+                "note": None,
+            },
+        ],
+        "metadata": {
+            "archive": {"shelf": "A12", "pages": [2, 3]},
+            "transcriptions": [{"language": "fr", "verified": True}, None],
+        },
+    }
+
+
+def test_historical_source_round_trips_with_citations(historical_source_data):
+    """BE-67-01"""
+    from app.domain.documents import HistoricalSourceDocument, SourceCitation
+
+    document = HistoricalSourceDocument.model_validate(historical_source_data)
+    restored = HistoricalSourceDocument.model_validate_json(document.model_dump_json())
+
+    assert all(isinstance(citation, SourceCitation) for citation in restored.citations)
+    assert restored.model_dump() == historical_source_data
+
+
+def test_historical_source_requires_citations(historical_source_data):
+    """BE-67-01"""
+    from app.domain.documents import HistoricalSourceDocument
+
+    del historical_source_data["citations"]
+    with pytest.raises(ValidationError):
+        HistoricalSourceDocument.model_validate(historical_source_data)
+
+
+@pytest.mark.parametrize(
+    "invalid_fields",
+    [
+        pytest.param({"citations": []}, id="empty-citations"),
+        pytest.param({"citations": [{"source_name": ""}]}, id="empty-source-name"),
+        pytest.param({"citations": [{"source_name": " \t"}]}, id="blank-source-name"),
+        pytest.param({"sequence": 0}, id="zero-sequence"),
+        pytest.param({"sequence": -1}, id="negative-sequence"),
+    ],
+)
+def test_historical_source_rejects_invalid_fields(historical_source_data, invalid_fields):
+    """BE-67-01"""
+    from app.domain.documents import HistoricalSourceDocument
+
+    with pytest.raises(ValidationError):
+        HistoricalSourceDocument.model_validate(historical_source_data | invalid_fields)
+
+
+def test_historical_source_documents_are_publicly_exported():
+    """BE-67-08"""
+    from app.domain import documents
+    from app.domain.documents import (
+        COLLECTION_HISTORICAL_SOURCES,
+        HistoricalSourceDocument,
+        SourceCitation,
+    )
+
+    assert COLLECTION_HISTORICAL_SOURCES == "historical_sources"
+    assert {
+        "COLLECTION_HISTORICAL_SOURCES",
+        HistoricalSourceDocument.__name__,
+        SourceCitation.__name__,
+    } <= set(documents.__all__)
