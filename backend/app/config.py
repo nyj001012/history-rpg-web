@@ -5,7 +5,7 @@ from os import getenv
 from pathlib import Path
 
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
 DEFAULT_GEMINI_TIMEOUT_SECONDS = 20.0
 DEFAULT_ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 
