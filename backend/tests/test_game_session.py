@@ -1,6 +1,11 @@
+import pytest
 from fastapi.testclient import TestClient
 
+from app.domain.chapter.constants import CHAPTERS
+from app.domain.session.game_session import GameSession
+from app.domain.session.scene_assets import build_asset_key, resolve_asset_key
 from app.main import create_app
+from app.schemas.gm import GMDecision
 
 
 def test_game_session_can_start_and_finish_without_gemini(monkeypatch, publish_assets):
@@ -29,7 +34,7 @@ def test_game_session_can_start_and_finish_without_gemini(monkeypatch, publish_a
 
 
 def test_be_asset_01_registration_and_fallback_priority(asset_registry, publish_assets, tmp_path):
-    from app.domain.session.scene_assets import record_asset_generation_result, resolve_asset_key
+    from app.domain.session.scene_assets import record_asset_generation_result
 
     chapter = "ch1_revolution"
     requested = f"{chapter}_scene_02"
@@ -51,3 +56,60 @@ def test_be_asset_01_registration_and_fallback_priority(asset_registry, publish_
     record_asset_generation_result(requested, None)
     assert requested in asset_registry
     assert resolve_asset_key(chapter, 2) == requested
+
+
+@pytest.mark.parametrize(
+    ("variant", "suffix"), [(None, ""), (" \t\n", ""), ("commoner_2", "_commoner_2")]
+)
+def test_build_asset_key_handles_optional_variant(variant, suffix):
+    assert build_asset_key("ch1_revolution", 4, variant) == f"ch1_revolution_scene_04{suffix}"
+
+
+@pytest.mark.parametrize(("scene_id", "variant"), [(4, "commoner"), (5, "madness")])
+def test_resolve_asset_key_prefers_registered_variant(publish_assets, scene_id, variant):
+    chapter = "ch1_revolution"
+    base_key = f"{chapter}_scene_{scene_id:02d}"
+    variant_key = f"{base_key}_{variant}"
+    publish_assets(base_key, variant_key)
+
+    assert resolve_asset_key(chapter, scene_id, variant=variant) == variant_key
+
+
+@pytest.mark.parametrize("variant", ["madness", "../escape", "bad/name"])
+def test_resolve_asset_key_falls_back_for_missing_or_invalid_variant(variant):
+    chapter = "ch1_revolution"
+    base_key = f"{chapter}_scene_05"
+    available_assets = {
+        base_key,
+        f"{chapter}_scene_08",
+        f"{base_key}_../escape",
+        f"{base_key}_bad/name",
+    }
+
+    assert resolve_asset_key(chapter, 5, available_assets, variant=variant) == base_key
+
+
+@pytest.mark.parametrize(
+    ("tendency", "variant_registered", "expected_suffix"),
+    [
+        ("madness", True, "_madness"),
+        ("madness", False, ""),
+        ("moderate", True, ""),
+        ("radical", True, ""),
+    ],
+)
+def test_apply_decision_selects_variant_for_madness(
+    publish_assets, tendency, variant_registered, expected_suffix
+):
+    chapter = CHAPTERS["ch1_revolution"]
+    session = GameSession("test-session", chapter)
+    base_key = "ch1_revolution_scene_05"
+    publish_assets(base_key)
+    if variant_registered:
+        publish_assets(f"{base_key}_madness")
+    decision = GMDecision(
+        narrative="군중이 잠시 물러납니다.", tendency=tendency, trust_delta=0, scene_id=5
+    )
+
+    response = session.apply_decision("광장을 살핀다", decision)
+    assert response.asset_key == f"{base_key}{expected_suffix}"
