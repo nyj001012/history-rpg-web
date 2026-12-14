@@ -17,6 +17,9 @@ def load_gm_system_instruction(path: Path = DEFAULT_GM_SYSTEM_PROMPT_PATH) -> st
 
 
 GM_SYSTEM_INSTRUCTION = load_gm_system_instruction()
+OPENING_SYSTEM_INSTRUCTION = load_gm_system_instruction(
+    DEFAULT_GM_SYSTEM_PROMPT_PATH.with_name("opening.md")
+)
 
 
 def serialize_context(context: GMTurnContext) -> str:
@@ -24,6 +27,8 @@ def serialize_context(context: GMTurnContext) -> str:
         {
             "chapter_id": context.chapter_id,
             "turn": context.turn,
+            "persona": [item.model_dump() for item in context.persona],
+            "stats": context.stats.model_dump(),
             "current_trust": context.current_trust,
             "scene_id": context.scene_id,
             "historical_sources": [

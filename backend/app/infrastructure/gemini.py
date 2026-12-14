@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -9,8 +10,10 @@ from pydantic import ValidationError
 
 from ..application.gm_turn import GMProviderError, GMTurnContext
 from ..config import GeminiSettings
+from ..domain.chapter.constants import CHAPTERS
 from ..schemas.gm import GMDecision
-from .gemini_prompts import GM_SYSTEM_INSTRUCTION, serialize_context
+from ..schemas.persona import Opening
+from .gemini_prompts import GM_SYSTEM_INSTRUCTION, OPENING_SYSTEM_INSTRUCTION, serialize_context
 
 
 GMTransport = Callable[[str, str], Awaitable[str]]
@@ -21,6 +24,16 @@ _TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504}
 class GeminiProvider:
     transport: GMTransport
     timeout_seconds: float
+
+    async def generate_opening(self, chapter_id: str, persona_input: str | None) -> Opening:
+        context = json.dumps({
+            "chapter_id": chapter_id,
+            "background": CHAPTERS[chapter_id].opening,
+            "persona_input": persona_input,
+        }, ensure_ascii=False)
+        async with asyncio.timeout(self.timeout_seconds):
+            response = await self.transport(OPENING_SYSTEM_INSTRUCTION, context)
+        return Opening.model_validate_json(response)
 
     async def make_decision(self, context: GMTurnContext) -> GMDecision:
         context_json = serialize_context(context)
@@ -59,21 +72,23 @@ def create_gemini_client(settings: GeminiSettings) -> genai.Client:
     )
 
 
-def _gemini_response_schema() -> dict[str, object]:
-    schema = GMDecision.model_json_schema()
+def _gemini_response_schema(model: type[Opening] | type[GMDecision]) -> dict[str, object]:
+    schema = model.model_json_schema()
     # Gemini에 전달하는 스키마에서는 문자열 길이 제한과 기본값을 제외합니다.
     # 응답을 받으면 Pydantic으로 원래 스키마를 검증합니다.
-    for name in ("narrative", "ending", "choices"):
-        property_schema = schema["properties"][name]
-        property_schema.pop("minLength", None)
-        property_schema.pop("default", None)
-        for alternative in property_schema.get("anyOf", []):
-            alternative.pop("minLength", None)
+    for definition in (schema, *schema.get("$defs", {}).values()):
+        for prop in definition.get("properties", {}).values():
+            prop.pop("minLength", None)
+            prop.pop("default", None)
+            for alternative in prop.get("anyOf", []):
+                alternative.pop("minLength", None)
     return schema
 
 
-def create_gemini_transport(client: genai.Client, model: str) -> GMTransport:
-    response_schema = _gemini_response_schema()
+def create_gemini_transport(
+    client: genai.Client, model: str, *, opening: bool = False
+) -> GMTransport:
+    response_schema = _gemini_response_schema(Opening if opening else GMDecision)
 
     async def generate(system_instruction: str, context_json: str) -> str:
         response = await client.aio.models.generate_content(

@@ -1,4 +1,4 @@
-export type StartRequest = { chapter_id: string };
+export type StartRequest = { chapter_id: string; persona_input?: string | null };
 export type TurnRequest = { session_id: string; player_input: string };
 
 type SceneId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
@@ -10,13 +10,15 @@ type GameResponse = {
   scene_id: SceneId;
   asset_key: string;
   choices: string[];
+  current_trust: number;
+  persona: { key: string; value: string }[];
+  stats: { trust: number; wealth: number; influence: number };
 };
 
-export type StartResponse = GameResponse & { turn: 1; current_trust: 50 };
+export type StartResponse = GameResponse & { turn: 1 };
 
 export type TurnResponse = GameResponse & {
   turn: number;
-  current_trust: number;
   tendency: 'moderate' | 'radical' | 'madness';
   trust_delta: number;
   ending: string | null;
@@ -59,8 +61,12 @@ async function postGame<ResponseBody>(
   return response.json();
 }
 
-export function startGame(chapterId: string, signal?: AbortSignal): Promise<StartResponse> {
-  return postGame('/api/game/start', { chapter_id: chapterId }, signal);
+export function startGame(
+  chapterId: string,
+  personaInput: string | null,
+  signal?: AbortSignal,
+): Promise<StartResponse> {
+  return postGame('/api/game/start', { chapter_id: chapterId, persona_input: personaInput }, signal);
 }
 
 export function submitTurn(sessionId: string, playerInput: string, signal?: AbortSignal): Promise<TurnResponse> {

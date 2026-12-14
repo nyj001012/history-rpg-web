@@ -8,6 +8,8 @@ class GMDecision(GameModel):
     narrative: NonEmptyText
     tendency: Tendency
     trust_delta: TrustDelta
+    wealth_delta: int = Field(default=0, ge=-20, le=20)
+    influence_delta: int = Field(default=0, ge=-20, le=20)
     scene_id: SceneId
     ending: NonEmptyText | None = None
     choices: Choices = Field(default_factory=list)

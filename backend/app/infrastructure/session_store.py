@@ -7,6 +7,7 @@ from secrets import token_urlsafe
 from ..domain.chapter.config import ChapterConfig
 from ..domain.session.exceptions import SessionNotFound
 from ..domain.session.game_session import GameSession
+from ..schemas.persona import Opening
 
 
 @dataclass
@@ -19,11 +20,11 @@ class SessionStore:
     def __init__(self) -> None:
         self._entries: dict[str, _SessionEntry] = {}
 
-    def create(self, chapter: ChapterConfig) -> GameSession:
+    def create(self, chapter: ChapterConfig, opening: Opening | None = None) -> GameSession:
         session_id = token_urlsafe(32)
         while session_id in self._entries:
             session_id = token_urlsafe(32)
-        session = GameSession(session_id, chapter)
+        session = GameSession(session_id, chapter, opening)
         self._entries[session_id] = _SessionEntry(session)
         return session
 

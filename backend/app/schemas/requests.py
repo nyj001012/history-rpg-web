@@ -10,6 +10,7 @@ PlayerInput = Annotated[str, StringConstraints(strip_whitespace=True, min_length
 
 class StartRequest(GameModel):
     chapter_id: NonEmptyText
+    persona_input: Annotated[str, StringConstraints(max_length=300)] | None = None
 
 
 class TurnRequest(GameModel):
