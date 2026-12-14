@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -13,6 +14,7 @@ from .infrastructure.gemini import (
     create_gemini_client,
     create_gemini_transport,
 )
+from .infrastructure.historical_source_store import HistoricalSourceStore
 from .infrastructure.mongo_session_store import MongoSessionStore
 from .infrastructure.mongodb import create_mongo_client, get_database
 from .infrastructure.mongodb_indexes import ensure_indexes
@@ -20,6 +22,9 @@ from .infrastructure.session_store import SessionStore
 from .logger import configure_logging
 from .schemas.requests import StartRequest, TurnRequest
 from .schemas.responses import Error, StartResponse, TurnResponse
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def health() -> dict[str, str]:
@@ -36,10 +41,12 @@ def create_app(gm_transport: GMTransport | None = None) -> FastAPI:
         try:
             if mongo_client is None:
                 server.state.game_sessions = SessionStore()
+                server.state.historical_sources = None
             else:
                 database = get_database(mongo_client, mongo_settings)
                 await ensure_indexes(database)
                 server.state.game_sessions = MongoSessionStore(database)
+                server.state.historical_sources = HistoricalSourceStore(database)
 
             if gm_transport is not None or not settings.api_key:
                 server.state.gm_provider = (
@@ -99,6 +106,15 @@ def create_app(gm_transport: GMTransport | None = None) -> FastAPI:
         try:
             async with store.locked(body.session_id) as session:
                 session.require_active()
+                source_store: HistoricalSourceStore | None = request.app.state.historical_sources
+                sources = ()
+                if source_store is not None:
+                    try:
+                        sources = await source_store.find_for_turn(
+                            session.chapter.chapter_id, session.turn, session.chapter.max_turn
+                        )
+                    except Exception as error:
+                        _LOGGER.warning("역사 사료 조회 실패 (%s)", type(error).__name__)
                 decision = await get_gm_decision(
                     GMTurnContext(
                         chapter_id=session.chapter.chapter_id,
@@ -107,6 +123,7 @@ def create_app(gm_transport: GMTransport | None = None) -> FastAPI:
                         scene_id=session.scene_id,
                         recent_history=tuple(session.recent_history),
                         player_input=body.player_input,
+                        historical_sources=sources,
                     ),
                     provider,
                 )
