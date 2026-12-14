@@ -26,6 +26,17 @@ def serialize_context(context: GMTurnContext) -> str:
             "turn": context.turn,
             "current_trust": context.current_trust,
             "scene_id": context.scene_id,
+            "historical_sources": [
+                {
+                    "sequence": source.sequence,
+                    "event_date_label": source.event_date_label,
+                    "title": source.title,
+                    "summary": source.summary,
+                    "key_figures": source.key_figures,
+                    "citations": [citation.source_name for citation in source.citations],
+                }
+                for source in context.historical_sources
+            ],
             "recent_history": [
                 {
                     "turn": record.turn,

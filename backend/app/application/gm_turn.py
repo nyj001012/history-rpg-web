@@ -3,6 +3,7 @@ import logging
 from dataclasses import dataclass
 from typing import Protocol
 
+from ..domain.documents import HistoricalSourceDocument
 from ..domain.session.game_session import TurnRecord
 from ..schemas.gm import GMDecision
 
@@ -19,6 +20,7 @@ class GMTurnContext:
     scene_id: int
     recent_history: tuple[TurnRecord, ...]
     player_input: str
+    historical_sources: tuple[HistoricalSourceDocument, ...] = ()
 
 
 class GMProvider(Protocol):
