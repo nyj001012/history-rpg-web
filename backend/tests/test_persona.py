@@ -14,7 +14,6 @@ from test_game_api import CHAPTER, START, TURN, FakeGemini, decision, start, tur
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
     monkeypatch.setenv("DB_URI", "")
-    monkeypatch.setenv("GEMINI_API_KEY", "")
 
 
 def stats(trust, wealth, influence):

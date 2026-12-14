@@ -8,9 +8,8 @@ from app.main import create_app
 from app.schemas.gm import GMDecision
 
 
-def test_game_session_can_start_and_finish_without_gemini(monkeypatch, publish_assets):
+def test_game_session_can_start_and_finish_without_gemini(publish_assets):
     publish_assets("ch1_revolution_scene_01", "ch1_revolution_scene_08")
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with TestClient(create_app()) as client:
         start = client.post("/api/game/start", json={"chapter_id": "ch1_revolution"})
         assert start.status_code == 200
