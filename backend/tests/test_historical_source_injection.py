@@ -68,7 +68,7 @@ def test_turn_window(sources):
 
 
 @pytest.mark.parametrize("mode", ["connected", "offline", "error"])
-def test_turn_sources(mode, sources, monkeypatch, caplog):
+def test_b10_turn_sources(mode, sources, monkeypatch, caplog):
     monkeypatch.setenv("DB_URI", "")
     monkeypatch.setattr(logging.getLogger(main.__name__), "handlers", [caplog.handler])
     gm = FakeGemini(decision())
@@ -93,6 +93,8 @@ def test_turn_sources(mode, sources, monkeypatch, caplog):
     if mode == "error":
         assert any(r.name == main.__name__ and r.levelno == logging.WARNING for r in caplog.records)
     assert capture.await_args.args[0].historical_sources == expected
+    for field in ("persona", "stats", "current_trust", "scene_id"):
+        assert gm.calls[0][1][field] == opening[field]
     assert gm.calls[0][1]["historical_sources"] == [
         {
             "sequence": s.sequence,

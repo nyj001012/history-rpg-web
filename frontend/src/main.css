@@ -2068,3 +2068,52 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.persona-hud {
+  padding: 32px 22px;
+  border-left: 1px solid var(--chat-line);
+  background: #9c7c5034;
+  overflow: auto;
+  min-width: 0;
+}
+
+.persona-hud dl {
+  margin: 18px 0;
+  max-height: 54dvh;
+  overflow: auto;
+}
+
+.persona-hud dl div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+
+.persona-hud dt {
+  flex: none;
+  max-width: 40%;
+  color: var(--archive-red);
+  font-weight: 700;
+}
+
+.persona-hud dd { font-family: var(--font-display); }
+.persona-scores { display: grid; gap: 12px; }
+.persona-scores span { display: flex; justify-content: space-between; }
+.persona-scores strong { font-variant-numeric: tabular-nums; }
+.persona-scores meter { display: block; width: 100%; height: 12px; }
+.persona-scores meter::-webkit-meter-optimum-value { background: var(--archive-red); }
+
+@media (max-width: 767px) {
+  .chapter-chat.has-persona {
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0;
+  }
+  .persona-hud { grid-row: 1; padding: 8px 12px; border: 0; border-bottom: 1px solid; font-size: .8rem; }
+  .persona-hud header { display: none; }
+  .persona-hud dl { display: flex; flex-wrap: wrap; gap: 0 14px; max-height: 10dvh; margin: 0; }
+  .persona-hud dl div { padding-block: 2px; gap: 5px; }
+  .persona-scores { grid-template-columns: repeat(3, 1fr); }
+  .has-persona .chat-scene { width: min(85%, 29dvh); }
+}
