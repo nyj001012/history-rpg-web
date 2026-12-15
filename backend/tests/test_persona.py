@@ -61,7 +61,10 @@ def test_b01_b03_b04_opening(fields, scene, publish_assets, monkeypatch):
     body = response.json()
     assert body["session_id"]
     assert body == dict(result, turn=1, session_id=body["session_id"], chapter_id=CHAPTER,
-                        asset_key=asset, current_trust=45)
+                        asset_key=asset, current_trust=45,
+                        report=dict(persona=result["persona"], stats=result["stats"],
+                                    latest_tendency=None, madness_score=None,
+                                    player_type=None, npc_reaction=None))
 
 
 @pytest.mark.parametrize("fields,status", [
@@ -164,6 +167,7 @@ def test_b08_b09_clamp_and_omitted_deltas():
         ], 2):
             body = turn(client, session)
             assert body["turn"] == index and body["ending"] is None
+            assert body["report"]["stats"] == expected
             assert body["stats"] == expected and body["current_trust"] == expected["trust"]
 
 
@@ -252,6 +256,7 @@ def test_u03_mongo_persona(database):
             state = database.playthroughs.find_one(key)["state"]
             log = payload_response(database.play_logs.find_one(dict(key, turn_number=2)))
             assert state["persona"] == log["persona"] == body["persona"] == expected
+            assert log["report"] == body["report"]
             assert state["stats"] == log["stats"] == body["stats"]
 
 

@@ -46,7 +46,7 @@ def serialize_context(context: GMTurnContext) -> str:
                 {
                     "turn": record.turn,
                     "player_input": record.player_input,
-                    "response": record.response.model_dump(mode="json", exclude={"session_id"}),
+                    "response": record.response.model_dump(mode="json", exclude={"session_id", "report"}),
                 }
                 for record in context.recent_history
             ],

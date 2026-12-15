@@ -12,6 +12,10 @@ const opening = {
   current_trust: 50,
   persona: [],
   stats: { trust: 50, wealth: 35, influence: 35 },
+  report: {
+    persona: [], stats: { trust: 50, wealth: 35, influence: 35 },
+    latest_tendency: null, madness_score: null, player_type: null, npc_reaction: null,
+  },
   scene_id: 1,
   asset_key: 'ch1_revolution_scene_01',
   choices: ['군중 대표에게 다가간다', '광장을 살펴본다'],
@@ -22,6 +26,10 @@ const nextTurn = {
   narrative: '대표가 당신의 제안에 고개를 끄덕입니다.',
   current_trust: 58,
   stats: { trust: 58, wealth: 40, influence: 35 },
+  report: {
+    persona: [], stats: { trust: 58, wealth: 40, influence: 35 },
+    latest_tendency: 'moderate', madness_score: 0, player_type: '온건형', npc_reaction: '대표가 고개를 끄덕입니다.',
+  },
   scene_id: 2,
   asset_key: 'ch1_revolution_scene_02',
   choices: ['대표와 함께 협상한다'],

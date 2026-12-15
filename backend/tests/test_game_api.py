@@ -66,6 +66,7 @@ def test_be_01_start_and_first_turn(publish_assets):
         assert all(type(choice) is str for choice in opening['choices'])
         assert opening['persona']
         assert opening == {
+            'report': expected_report(opening),
             'persona': opening['persona'],
             'stats': dict(trust=50, wealth=35, influence=35),
             'session_id': session_id,
@@ -82,6 +83,7 @@ def test_be_01_start_and_first_turn(publish_assets):
 
     assert response == {
         **result,
+        'report': expected_report(response, 'radical', 50, '급진형'),
         'persona': opening['persona'],
         'stats': dict(trust=57, wealth=35, influence=35),
         'session_id': session_id,
@@ -119,6 +121,7 @@ def test_be_02_transient_errors_fall_back_after_three_calls(error, publish_asset
         assert gm.calls[0][1]['recent_history'] == []
         assert isinstance(response['narrative'], str) and response['narrative'].strip()
         assert response == {
+            'report': expected_report(response),
             'persona': opening['persona'],
             'stats': dict(trust=50, wealth=35, influence=35),
             'session_id': session_id,
@@ -289,3 +292,70 @@ def test_b12_be_08_serializes_same_session_without_blocking_another():
         dict(trust=58, wealth=41, influence=31),
         dict(trust=54, wealth=38, influence=33),
     ]
+
+
+def expected_report(body, latest=None, score=None, kind=None, reaction=None):
+    return dict(persona=body['persona'], stats=body['stats'], latest_tendency=latest,
+                madness_score=score, player_type=kind, npc_reaction=reaction)
+
+
+@pytest.mark.parametrize('sequence,scores', [
+    ('mrx', [0, 33, 67]), ('xrm', [100, 67, 33]),
+    ('rmrrrrm', [50, 17, 33, 40, 43, 45, 34]),
+    ('rxrrrrx', [50, 83, 67, 60, 57, 55, 66]),
+    ('rmmmmmmr', [50, 17, 8, 5, 3, 2, 2, 13]),
+    ('-m-x', [None, 0, 0, 67]),
+])
+def test_report_progression(sequence, scores):
+    tendencies = dict(m='moderate', r='radical', x='madness')
+    results = []
+    for key in sequence:
+        if key == '-':
+            results.extend([TimeoutError()] * 3)
+        else:
+            results.append(decision(tendency=tendencies[key], npc_reaction=' 환호 ' if key == 'm' else ' '))
+    gm = FakeGemini(*results)
+    with TestClient(main.create_app(gm_transport=gm)) as client:
+        opening = start(client)
+        for key, score in zip(sequence, scores, strict=True):
+            body = turn(client, opening['session_id'])
+            kind = None if score is None else '온건형' if score <= 33 else '급진형' if score <= 66 else '광기형'
+            assert body['report'] == expected_report(
+                body, tendencies.get(key), score, kind, '환호' if key == 'm' else None
+            )
+            assert body['stats']['trust'] == body['current_trust']
+            history = gm.calls[-1][1]['recent_history']
+            assert len(history) == min(body['turn'] - 2, 4)
+            assert all(k not in json.dumps(history) for k in ('"report"', 'is_fallback'))
+    assert len(gm.calls) == len(results)
+
+
+def test_report_contract():
+    with TestClient(main.create_app()) as client:
+        schemas = client.get('/openapi.json').json()['components']['schemas']
+    for name in ('StartResponse', 'TurnResponse'):
+        assert 'report' in schemas[name]['required']
+    report = schemas['PlayerStatusReport']
+    assert set(report['required']) == set(report['properties']) == {
+        'persona', 'stats', 'latest_tendency', 'madness_score', 'player_type', 'npc_reaction'
+    }
+    score = report['properties']['madness_score']['anyOf']
+    assert {'type': 'null'} in score
+    assert any(t.get('minimum') == 0 and t.get('maximum') == 100 for t in score)
+
+
+@pytest.mark.parametrize('reaction', [None, '', '  ', ' 환호 '])
+def test_optional_reaction_schema(reaction):
+    from app.infrastructure.gemini import _gemini_response_schema
+    from app.schemas.gm import GMDecision
+
+    schema = _gemini_response_schema(GMDecision)
+    assert 'npc_reaction' not in schema['required']
+    assert {v['type'] for v in schema['properties']['npc_reaction']['anyOf']} == {'string', 'null'}
+    data = decision(npc_reaction=reaction)
+    assert GMDecision.model_validate_json(json.dumps(data)).npc_reaction == ((reaction or '').strip() or None)
+    gm = FakeGemini(data)
+    with TestClient(main.create_app(gm_transport=gm)) as client:
+        body = turn(client, start(client)['session_id'])
+    assert len(gm.calls) == 1 and 'npc_reaction' in gm.calls[0][0]
+    assert body['report']['npc_reaction'] == ((reaction or '').strip() or None)
