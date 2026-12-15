@@ -28,7 +28,7 @@ class StartResponse(PlayerResponse):
     choices: Choices
 
 
-class TurnResponse(GameModel):
+class TurnResponse(PlayerResponse):
     model_config = ConfigDict(frozen=True)
 
     session_id: NonEmptyText
@@ -37,7 +37,6 @@ class TurnResponse(GameModel):
     narrative: NonEmptyText
     tendency: Tendency
     trust_delta: TrustDelta
-    current_trust: int = Field(ge=0, le=100)
     scene_id: SceneId
     asset_key: str
     ending: NonEmptyText | None

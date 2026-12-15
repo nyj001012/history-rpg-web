@@ -11,13 +11,11 @@ type GameResponse = {
   asset_key: string;
   choices: string[];
   current_trust: number;
-};
-
-export type StartResponse = GameResponse & {
-  turn: 1;
   persona: { key: string; value: string }[];
   stats: { trust: number; wealth: number; influence: number };
 };
+
+export type StartResponse = GameResponse & { turn: 1 };
 
 export type TurnResponse = GameResponse & {
   turn: number;
