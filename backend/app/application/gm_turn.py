@@ -36,14 +36,20 @@ class GMProviderError(Exception):
         self.retryable = retryable
 
 
-async def get_gm_decision(context: GMTurnContext, provider: GMProvider | None) -> GMDecision:
+@dataclass(frozen=True)
+class TurnDecision:
+    decision: GMDecision
+    is_fallback: bool
+
+
+async def get_gm_decision(context: GMTurnContext, provider: GMProvider | None) -> TurnDecision:
     if provider is None:
-        return _build_fallback_decision()
+        return TurnDecision(_build_fallback_decision(), is_fallback=True)
 
     for attempt in range(1, _MAX_ATTEMPTS + 1):
         try:
             decision = await provider.make_decision(context)
-            return decision
+            return TurnDecision(decision, is_fallback=False)
         except GMProviderError as error:
             if not error.retryable:
                 _LOGGER.warning("결정 대체: %s, 시도 %d", error, attempt)
@@ -52,7 +58,7 @@ async def get_gm_decision(context: GMTurnContext, provider: GMProvider | None) -
         if attempt < _MAX_ATTEMPTS:
             await asyncio.sleep(0.1 * attempt)
 
-    return _build_fallback_decision()
+    return TurnDecision(_build_fallback_decision(), is_fallback=True)
 
 
 def _build_fallback_decision() -> GMDecision:

@@ -121,7 +121,7 @@ def create_app(
                         )
                     except Exception as error:
                         _LOGGER.warning("역사 사료 조회 실패 (%s)", type(error).__name__)
-                decision = await get_gm_decision(
+                result = await get_gm_decision(
                     GMTurnContext(
                         chapter_id=session.chapter.chapter_id,
                         turn=session.turn,
@@ -135,7 +135,9 @@ def create_app(
                     ),
                     provider,
                 )
-                return session.apply_decision(body.player_input, decision)
+                return session.apply_decision(
+                    body.player_input, result.decision, is_fallback=result.is_fallback
+                )
         except SessionNotFound:
             raise HTTPException(status_code=404, detail="게임 세션을 찾을 수 없습니다.") from None
         except SessionEnded:

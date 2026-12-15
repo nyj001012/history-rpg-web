@@ -20,6 +20,7 @@ persona는 주인공의 고정된 속성이며 stats는 현재 신뢰도, 재력
 - `wealth_delta`와 `influence_delta`는 재력과 영향력 변화량입니다. 각각 -20부터 20까지의 정수이며 변화가 없으면 0입니다.
 - `scene_id`는 이번 행동의 결과를 가장 잘 보여 주는 상황 슬롯입니다. 아래 표에서 1부터 10까지의 정수 하나를 선택하세요.
 - `ending`은 진행 중이면 `null`입니다. 이야기를 마무리하는 결정적 사건이 있을 때만 `ending_madness`, `ending_guillotine`, `ending_exile`, `ending_triumph` 같은 엔딩 코드를 제안하세요. `trust_depleted`와 `turn_limit_reached`는 서버 전용 코드입니다.
+- `npc_reaction`에는 이번 행동을 본 주변 인물의 반응을 짧은 문자열로 적으세요. 반응이 없으면 생략하거나 null로 두세요.
 - `choices`는 다음 행동의 예시를 담는 문자열 배열입니다. 일반 텍스트로 최대 4개를 제안하고, 엔딩을 제안한 턴에는 빈 배열을 사용하세요.
 
 ## 상황 슬롯

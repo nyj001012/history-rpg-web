@@ -97,6 +97,7 @@ async def _persists_ending(database, store_type):
     assert isinstance(row["finished_at"], datetime)
     assert row["state"]["ending"] == ENDING
     assert log is not None
+    assert log["payload"]["report"] == response.report.model_dump()
     assert log["narrative"] == response.narrative
     assert ending is not None
     assert ending["ending_code"] == ENDING
@@ -165,9 +166,62 @@ async def _rolls_back_failed_ending_write(database, store_type):
     assert await database.clear_endings.count_documents(key) == 0
 
 
+async def _write_failures(database, store_type):
+    from unittest.mock import patch
+
+    for stage in ("log", "state", "ack"):
+        store = store_type(database)
+        session = await store.create(CHAPTER)
+        key = {"playthrough_id": session.session_id}
+        update = store._playthroughs.update_one
+
+        async def fail(*args, **kwargs):
+            if stage == "ack":
+                await update(*args, **kwargs)
+            raise ConnectionError(stage)
+
+        collection, method = (store._play_logs, "insert_many") if stage == "log" else (
+            store._playthroughs, "update_one"
+        )
+        with patch.object(collection, method, fail), pytest.raises(ConnectionError):
+            async with store.locked(session.session_id) as active:
+                _apply_turn(active, ending=ENDING)
+        committed = int(stage == "ack")
+        assert await database.play_logs.count_documents(key) == committed
+        assert await database.clear_endings.count_documents(key) == committed
+        async with store_type(database).locked(session.session_id) as restored:
+            assert restored.turn == len(restored.reports) == 1 + committed
+
+
+async def _mixed_reports(database, store_type):
+    store = store_type(database)
+    session = await store.create(CHAPTER)
+    key = {"playthrough_id": session.session_id}
+    opening = session.opening_response().report.model_dump()
+    async with store.locked(session.session_id) as active:
+        _apply_turn(active)
+    await database.play_logs.update_one(key, {"$unset": {"payload.report": ""}})
+    legacy = await database.play_logs.find_one(key)
+    for i in range(5):
+        async with store_type(database).locked(session.session_id) as active:
+            decision = GMDecision(narrative="장면", tendency="moderate", trust_delta=0, scene_id=2)
+            response = active.apply_decision("대기", decision, is_fallback=True)
+            assert response.report.latest_tendency is None
+            assert response.report.madness_score == 0
+    async with store_type(database).locked(session.session_id) as active:
+        response = active.apply_decision("행동", decision.model_copy(update={"tendency": "madness"}))
+        assert response.report.madness_score == 67
+        assert response.report.stats == response.stats
+    assert await database.play_logs.find_one({**key, "turn_number": 2}) == legacy
+    row = await database.playthroughs.find_one(key)
+    assert row["state"]["opening"]["report"] == opening
+
+
 @pytest.mark.parametrize(
     "check",
     [
+        pytest.param(_write_failures, id="report-write-failures"),
+        pytest.param(_mixed_reports, id="mixed-reports"),
         pytest.param(_creates_playthrough, id="BE-54-01-creates-playthrough"),
         pytest.param(_restores_latest_four_turns, id="BE-54-02-restores-history"),
         pytest.param(_persists_ending, id="BE-54-03-persists-ending"),

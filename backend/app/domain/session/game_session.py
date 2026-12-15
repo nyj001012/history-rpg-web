@@ -1,9 +1,11 @@
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import InitVar, dataclass, field
 
+from ...schemas.common import Tendency
 from ...schemas.gm import GMDecision
 from ...schemas.persona import InitialStats, Opening, Persona, PersonaAttribute, PlayerStats
-from ...schemas.responses import StartResponse, TurnResponse
+from ...schemas.responses import PlayerStatusReport, RecordedStart, RecordedTurn, StartResponse, TurnResponse
 from ..chapter.config import ChapterConfig
 from .constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
 from .exceptions import SessionEnded
@@ -15,7 +17,14 @@ from .scene_assets import resolve_asset_key
 class TurnRecord:
     turn: int
     player_input: str
-    response: TurnResponse
+    response: RecordedTurn
+
+
+@dataclass(frozen=True)
+class ReportRecord:
+    turn: int
+    tendency: Tendency
+    report: PlayerStatusReport | None
 
 
 def default_opening(chapter: ChapterConfig) -> Opening:
@@ -35,11 +44,14 @@ class GameSession:
     chapter: ChapterConfig
     turn: int = field(init=False, default=1)
     opening: InitVar[Opening | None] = None
-    first_scene: StartResponse = field(init=False)
+    first_scene: RecordedStart | None = field(init=False)
     persona: Persona = field(init=False)
     stats: PlayerStats = field(init=False)
     scene_id: int = field(init=False)
     ending: str | None = field(init=False, default=None)
+    reports: dict[int, PlayerStatusReport] = field(init=False, default_factory=dict)
+    _count: int = field(init=False, default=0)
+    _weighted_sum: int = field(init=False, default=0)
     recent_history: deque[TurnRecord] = field(
         init=False, default_factory=lambda: deque(maxlen=4)
     )
@@ -53,7 +65,9 @@ class GameSession:
             influence=max(10, min(80, opening.stats.influence)),
         )
         self.scene_id = opening.scene_id
+        self.reports[1] = self._report(self.stats, None, None)
         self.first_scene = StartResponse(
+            report=self.reports[1].model_copy(deep=True),
             session_id=self.session_id,
             chapter_id=self.chapter.chapter_id,
             turn=1,
@@ -71,13 +85,47 @@ class GameSession:
         return self.stats.trust
 
     def opening_response(self) -> StartResponse:
+        if not isinstance(self.first_scene, StartResponse):
+            raise ValueError("저장된 시작 보고서가 없습니다.")
         return self.first_scene.model_copy(deep=True)
 
     def require_active(self) -> None:
         if self.ending is not None:
             raise SessionEnded
 
-    def apply_decision(self, player_input: str, decision: GMDecision) -> TurnResponse:
+    def _accumulate(self, tendency: Tendency | None) -> None:
+        if tendency is not None:
+            self._count += 1
+            self._weighted_sum += self._count * {"moderate": 0, "radical": 50, "madness": 100}[tendency]
+
+    def restore_reports(
+        self, opening: PlayerStatusReport | None, turns: Sequence[ReportRecord]
+    ) -> None:
+        self._count = self._weighted_sum = 0
+        self.reports = {1: opening.model_copy(deep=True)} if opening is not None else {}
+        for record in turns:
+            if record.report is None:
+                self._accumulate(record.tendency)
+            else:
+                self.reports[record.turn] = record.report.model_copy(deep=True)
+                self._accumulate(record.report.latest_tendency)
+
+    def _report(
+        self, stats: PlayerStats, latest: Tendency | None, reaction: str | None
+    ) -> PlayerStatusReport:
+        weight = self._count * (self._count + 1) // 2
+        score = kind = None
+        if weight:
+            score = (2 * self._weighted_sum + weight) // (2 * weight)
+            kind = "온건형" if score <= 33 else "급진형" if score <= 66 else "광기형"
+        return PlayerStatusReport(
+            persona=self.persona, stats=stats, latest_tendency=latest,
+            madness_score=score, player_type=kind, npc_reaction=reaction,
+        )
+
+    def apply_decision(
+        self, player_input: str, decision: GMDecision, *, is_fallback: bool = False
+    ) -> TurnResponse:
         self.require_active()
         turn = self.turn + 1
         trust = max(0, min(self.chapter.max_trust, self.current_trust + decision.trust_delta))
@@ -87,7 +135,15 @@ class GameSession:
         elif turn >= self.chapter.max_turn:
             ending = TURN_LIMIT_REACHED
 
+        stats = PlayerStats(
+            trust=trust,
+            wealth=max(0, min(100, self.stats.wealth + decision.wealth_delta)),
+            influence=max(0, min(100, self.stats.influence + decision.influence_delta)),
+        )
+        latest = None if is_fallback else decision.tendency
+        self._accumulate(latest)
         response = TurnResponse(
+            report=self._report(stats, latest, None if is_fallback else decision.npc_reaction),
             session_id=self.session_id,
             chapter_id=self.chapter.chapter_id,
             turn=turn,
@@ -96,11 +152,7 @@ class GameSession:
             trust_delta=trust - self.current_trust,
             current_trust=trust,
             persona=self.persona,
-            stats=PlayerStats(
-                trust=trust,
-                wealth=max(0, min(100, self.stats.wealth + decision.wealth_delta)),
-                influence=max(0, min(100, self.stats.influence + decision.influence_delta)),
-            ),
+            stats=stats,
             scene_id=decision.scene_id,
             asset_key=resolve_asset_key(
                 self.chapter.chapter_id,
@@ -110,6 +162,7 @@ class GameSession:
             ending=ending,
             choices=list(decision.choices) if ending is None else [],
         )
+        self.reports[turn] = response.report.model_copy(deep=True)
         self.turn = turn
         self.stats = response.stats
         self.scene_id = response.scene_id

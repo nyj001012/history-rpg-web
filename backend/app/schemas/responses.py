@@ -6,6 +6,17 @@ from .common import Choices, GameModel, NonEmptyText, SceneId, Tendency, TrustDe
 from .persona import Persona, PlayerStats, Score
 
 
+class PlayerStatusReport(GameModel):
+    model_config = ConfigDict(frozen=True)
+
+    persona: Persona
+    stats: PlayerStats
+    latest_tendency: Tendency | None
+    madness_score: Score | None
+    player_type: Literal["온건형", "급진형", "광기형"] | None
+    npc_reaction: str | None
+
+
 class PlayerResponse(GameModel):
     persona: Persona
     stats: PlayerStats
@@ -18,7 +29,7 @@ class PlayerResponse(GameModel):
         return self
 
 
-class StartResponse(PlayerResponse):
+class RecordedStart(PlayerResponse):
     session_id: NonEmptyText
     chapter_id: NonEmptyText
     turn: Literal[1]
@@ -28,7 +39,11 @@ class StartResponse(PlayerResponse):
     choices: Choices
 
 
-class TurnResponse(PlayerResponse):
+class StartResponse(RecordedStart):
+    report: PlayerStatusReport
+
+
+class RecordedTurn(PlayerResponse):
     model_config = ConfigDict(frozen=True)
 
     session_id: NonEmptyText
@@ -41,6 +56,10 @@ class TurnResponse(PlayerResponse):
     asset_key: str
     ending: NonEmptyText | None
     choices: Choices
+
+
+class TurnResponse(RecordedTurn):
+    report: PlayerStatusReport
 
 
 class Error(GameModel):

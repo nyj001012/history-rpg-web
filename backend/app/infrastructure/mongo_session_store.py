@@ -7,7 +7,8 @@ from typing import Any
 from weakref import WeakKeyDictionary, WeakValueDictionary
 
 from bson import ObjectId
-from pymongo import DESCENDING
+from pydantic import TypeAdapter
+from pymongo import ASCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
 from ..domain.chapter.config import ChapterConfig
@@ -21,9 +22,9 @@ from ..domain.documents import (
     PlaythroughDocument,
 )
 from ..domain.session.exceptions import SessionNotFound
-from ..domain.session.game_session import GameSession, TurnRecord
-from ..schemas.persona import Opening, PlayerStats
-from ..schemas.responses import StartResponse, TurnResponse
+from ..domain.session.game_session import GameSession, ReportRecord, TurnRecord
+from ..schemas.persona import Opening, Persona, PlayerStats
+from ..schemas.responses import RecordedStart, RecordedTurn, StartResponse, TurnResponse
 
 
 # Stores on the same event loop share locks without retaining idle session IDs.
@@ -56,7 +57,8 @@ def _session_state(session: GameSession) -> dict[str, Any]:
         "turn": session.turn,
         "persona": [item.model_dump() for item in session.persona],
         "stats": session.stats.model_dump(),
-        "opening": session.first_scene.model_dump(exclude={"persona"}),
+        **({"opening": session.first_scene.model_dump(exclude={"persona"})}
+           if session.first_scene is not None else {}),
         "current_trust": session.current_trust,
         "scene_id": session.scene_id,
         "ending": session.ending,
@@ -76,16 +78,18 @@ def _play_log(record: TurnRecord, created_at: datetime) -> PlayLogDocument:
         scene_id=response.scene_id,
         asset_key=response.asset_key,
         choices=response.choices,
-        payload=response.model_dump(include={"current_trust", "ending", "persona", "stats"}),
+        payload=response.model_dump(include={"current_trust", "ending", "persona", "stats", "report"}),
         created_at=created_at,
     )
 
 
 def _turn_record(log: PlayLogDocument) -> TurnRecord:
+    model = TurnResponse if "report" in log.payload else RecordedTurn
     return TurnRecord(
         turn=log.turn_number,
         player_input=log.player_input,
-        response=TurnResponse(
+        response=model(
+            **({"report": log.payload["report"]} if "report" in log.payload else {}),
             session_id=log.playthrough_id,
             chapter_id=log.chapter_id,
             turn=log.turn_number,
@@ -157,27 +161,37 @@ class MongoSessionStore:
         )
         session.turn = playthrough.state["turn"]
         session.stats = _restore_stats(playthrough.state)
-        first_scene = playthrough.state.get("opening", session.first_scene.model_dump())
-        session.first_scene = StartResponse.model_validate({
-            **first_scene, "persona": playthrough.state.get("persona", [])
-        })
-        session.persona = list(session.first_scene.persona)
+        first_scene = playthrough.state.get("opening")
+        session.first_scene = None
+        session.persona = TypeAdapter(Persona).validate_python(playthrough.state.get("persona", []))
+        if first_scene is not None:
+            model = StartResponse if "report" in first_scene else RecordedStart
+            session.first_scene = model.model_validate({
+                **first_scene, "persona": session.persona
+            })
         session.scene_id = playthrough.state["scene_id"]
         session.ending = playthrough.state["ending"]
         logs = await (
             self._play_logs.find(
                 {
                     "playthrough_id": session.session_id,
-                    "turn_number": {"$lte": session.turn},
+                    "turn_number": {"$gte": 2, "$lte": session.turn},
                 }
             )
-            .sort("turn_number", DESCENDING)
-            .limit(4)
+            .sort("turn_number", ASCENDING)
+            .limit(19)
             .to_list()
         )
-        session.recent_history.extend(
-            _turn_record(PlayLogDocument.model_validate(log)) for log in reversed(logs)
-        )
+        records = [_turn_record(PlayLogDocument.model_validate(log)) for log in logs]
+        opening = session.first_scene.report if isinstance(session.first_scene, StartResponse) else None
+        session.restore_reports(opening, [
+            ReportRecord(
+                record.turn, record.response.tendency,
+                record.response.report if isinstance(record.response, TurnResponse) else None,
+            )
+            for record in records
+        ])
+        session.recent_history.extend(records[-4:])
         return session
 
     async def _save_turns(

@@ -112,3 +112,23 @@ def test_apply_decision_selects_variant_for_madness(
 
     response = session.apply_decision("광장을 살핀다", decision)
     assert response.asset_key == f"{base_key}{expected_suffix}"
+
+
+def test_report_snapshots_survive_history_rotation_and_forced_ending():
+    sessions = [GameSession(key, CHAPTERS["ch1_revolution"]) for key in ("a", "b")]
+    for session in sessions:
+        session.opening_response().report.persona.clear()
+    for i in range(19):
+        for session, tendency in zip(sessions, ("moderate", "madness"), strict=True):
+            result = session.apply_decision("행동", GMDecision(
+                narrative="장면", tendency=tendency, trust_delta=0, wealth_delta=1, scene_id=1
+            ))
+            result.report.persona.clear()
+    for session, score in zip(sessions, (0, 100), strict=True):
+        assert session.ending
+        assert list(session.reports) == list(range(1, 21))
+        assert len(session.recent_history) == 4
+        for turn, report in session.reports.items():
+            assert report.persona
+            assert report.stats.wealth == 34 + turn
+            assert report.madness_score == (score if turn > 1 else None)

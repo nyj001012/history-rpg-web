@@ -14,6 +14,13 @@ class GMDecision(GameModel):
     ending: NonEmptyText | None = None
     choices: Choices = Field(default_factory=list)
 
+    npc_reaction: str | None = None
+
+    @field_validator("npc_reaction")
+    @classmethod
+    def normalize_reaction(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
     @field_validator("narrative")
     @classmethod
     def validate_narrative(cls, value: str) -> str:
