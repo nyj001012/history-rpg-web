@@ -165,3 +165,19 @@ def test_openai_compatible_uses_max_completion_tokens_for_reasoning_models():
     assert "max_tokens" not in captured_body
     assert captured_body["max_completion_tokens"] == 4096
     assert captured_body["reasoning_effort"] == "low"
+
+
+def test_gm_decision_clamps_runaway_npc_reaction():
+    from app.schemas.gm import GMDecision
+
+    runaway = "이 미친 시국에 빵이라니, 정신이 나갔군! " + ("사겠소, 바게트 하나 주오. " * 10)
+    decision = GMDecision(
+        narrative="군중이 술렁입니다.",
+        tendency="madness",
+        trust_delta=-5,
+        scene_id=5,
+        npc_reaction=runaway,
+    )
+
+    assert decision.npc_reaction == "이 미친 시국에 빵이라니, 정신이 나갔군!"
+    assert len(decision.npc_reaction) <= 80

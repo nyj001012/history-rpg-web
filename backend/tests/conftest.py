@@ -7,6 +7,8 @@ import pytest
 def isolate_gemini(monkeypatch):
     # 빈 환경 변수로 로컬 .env의 실제 키보다 우선하도록 한다.
     monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("LLM_PROVIDER", "")
+    monkeypatch.setenv("LLM_API_KEY", "")
 
 
 @pytest.fixture

@@ -1,7 +1,12 @@
+import re
+
 from pydantic import Field, field_validator
 
 from ..domain.session.constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
 from .common import Choices, GameModel, NonEmptyText, SceneId, Tendency, TrustDelta
+
+
+_MAX_NPC_REACTION_LENGTH = 80
 
 
 class GMDecision(GameModel):
@@ -19,7 +24,15 @@ class GMDecision(GameModel):
     @field_validator("npc_reaction")
     @classmethod
     def normalize_reaction(cls, value: str | None) -> str | None:
-        return (value or "").strip() or None
+        normalized = " ".join((value or "").split())
+        if not normalized:
+            return None
+        if len(normalized) <= _MAX_NPC_REACTION_LENGTH:
+            return normalized
+        first_sentence = re.split(r"(?<=[.!?])\s+", normalized, maxsplit=1)[0]
+        if len(first_sentence) <= _MAX_NPC_REACTION_LENGTH:
+            return first_sentence
+        return f"{first_sentence[: _MAX_NPC_REACTION_LENGTH - 3].rstrip()}..."
 
     @field_validator("narrative")
     @classmethod
