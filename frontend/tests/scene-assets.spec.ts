@@ -27,6 +27,10 @@ async function mockGame(page: Page, startingAssetKey = openingKey) {
       session_id: sessionId,
       chapter_id: chapterId,
       turn: 1,
+      report: {
+        persona: [], stats: { trust: 50, wealth: 35, influence: 35 },
+        latest_tendency: null, madness_score: null, player_type: null, npc_reaction: null,
+      },
       narrative: '광장에 군중이 모이고 있습니다.',
       current_trust: 50,
       persona: [],
@@ -41,6 +45,10 @@ async function mockGame(page: Page, startingAssetKey = openingKey) {
       session_id: sessionId,
       chapter_id: chapterId,
       turn: 2,
+      report: {
+        persona: [], stats: { trust: 50, wealth: 35, influence: 35 },
+        latest_tendency: 'moderate', madness_score: 0, player_type: '온건형', npc_reaction: null,
+      },
       narrative: nextNarrative,
       current_trust: 50,
       persona: [],

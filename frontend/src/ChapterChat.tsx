@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, useAnimationControls } from 'framer-motion';
-import { PersonaSetup, PersonaHud } from './Protagonist';
-import { GameApiError, startGame, submitTurn, type StartResponse, type TurnResponse } from './api/gameApi';
+import { PersonaSetup } from './Protagonist';
+import { GameApiError, startGame, submitTurn, type PlayerStatusReport, type StartResponse, type TurnResponse } from './api/gameApi';
 import { GameHeader, ReportIcon, useGameTextSize } from './EndingArchive.tsx';
 
 function InfluenceIcon() {
@@ -43,6 +43,17 @@ function CredibilityMedalIcon() {
       <circle cx="12" cy="9" r="3.5" />
       <path d="M12 3 L14 4 L16 5 L17 7 L18 9 L17 11 L16 13 L14 14 L12 15 L10 14 L8 13 L7 11 L6 9 L7 7 L8 5 L10 4 Z" />
       <path d="M9 13.5 L6 22 L9.5 20 L12 22 L12 15 M12 22 L14.5 20 L18 22 L15 13.5" />
+    </svg>
+  );
+}
+
+function WealthIcon() {
+  return (
+    <svg className="chat-status-art" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+      <ellipse cx="10" cy="6" rx="7" ry="3" />
+      <path d="M3 6v10c0 4 14 4 14 0V6M3 11c0 4 14 4 14 0" />
+      <circle cx="17" cy="16" r="5" fill="var(--chat-light-paper)" />
+      <path d="M17 13v6" />
     </svg>
   );
 }
@@ -306,8 +317,23 @@ function PixelPortrait() {
   );
 }
 
-function ChatDashboard({ open, scenario }: { open: boolean; scenario: Scenario }) {
-  const { report, reaction, classification, stats, records } = scenario;
+const tendencyLabels = { moderate: '온건', radical: '급진', madness: '광기' };
+
+type ChatDashboardProps = { open: boolean } & (
+  | { turn: number; report: PlayerStatusReport }
+  | { scenario: Scenario }
+);
+
+function ChatDashboard(props: ChatDashboardProps) {
+  const { open } = props;
+  const live = 'report' in props ? props.report : null;
+  const records = 'scenario' in props ? props.scenario.records : [];
+  const indicators = 'report' in props ? [
+    { icon: <CredibilityMedalIcon />, name: '신뢰도', value: props.report.stats.trust, description: '' },
+    { icon: <WealthIcon />, name: '재력', value: props.report.stats.wealth, description: '' },
+    { icon: <InfluenceIcon />, name: '영향력', value: props.report.stats.influence, description: '' },
+  ] : statTypes.map(({ icon, name, index }) => ({ icon, name, ...props.scenario.stats[index] }));
+  const score = live?.madness_score;
   return (
     <aside
       id="chat-dashboard"
@@ -317,7 +343,7 @@ function ChatDashboard({ open, scenario }: { open: boolean; scenario: Scenario }
       tabIndex={0}
     >
       <header className="chat-panel-heading">
-        <span>{report}</span>
+        <span>{'report' in props ? `상태 보고서 ${props.turn}턴` : props.scenario.report}</span>
         <h2 id="chat-dashboard-heading">광기판독기</h2>
       </header>
 
@@ -325,16 +351,25 @@ function ChatDashboard({ open, scenario }: { open: boolean; scenario: Scenario }
         <div className="chat-detector-scene">
           <div className="chat-detector-copy">
             <p>주변인 반응</p>
-            <blockquote>“{reaction}”</blockquote>
+            <blockquote>{'report' in props ? props.report.npc_reaction : `“${props.scenario.reaction}”`}</blockquote>
           </div>
           <PixelPortrait />
         </div>
         <div className="chat-detector-scale">
           <span>정상</span>
-          <span className="chat-detector-track" aria-hidden="true" />
+          <span className="chat-detector-track" aria-hidden="true">
+            {score != null && <span style={{ left: `${score}%` }} />}
+          </span>
           <span>위험</span>
         </div>
       </div>
+
+      {live && (
+        <div className="report-verdict">
+          <span>이번 판정 <strong>{live.latest_tendency ? tendencyLabels[live.latest_tendency] : '미정'}</strong></span>
+          <span>광기 점수 <strong>{score == null ? '미정' : `${score}점`}</strong></span>
+        </div>
+      )}
 
       <section aria-labelledby="chat-stats-heading">
         <header className="chat-panel-heading">
@@ -342,45 +377,62 @@ function ChatDashboard({ open, scenario }: { open: boolean; scenario: Scenario }
           <h3 id="chat-stats-heading">3대 지표</h3>
         </header>
         <ul className="chat-stats">
-          {statTypes.map(({ icon, name, index }) => {
-            const { description, value } = stats[index];
+          {indicators.map(({ icon, name, description, value }) => {
             return (
               <li key={name}>
                 <span className="chat-stat-icon" aria-hidden="true">{icon}</span>
                 <div className="chat-stat-data">
                   <div className="chat-stat-label">
                     <strong>{name}</strong>
-                    <span>{description}</span>
+                    {description && <span>{description}</span>}
                     <b>{value}</b>
                   </div>
-                  <meter className="chat-stat-track" min={0} max={100} value={value} aria-label={name} />
+                  <meter className="chat-stat-track" min={0} max={100} value={value} aria-label={name} aria-valuenow={value} />
                 </div>
               </li>
             );
           })}
         </ul>
-        <p className="chat-classification">현재 당신은 <strong>{classification}</strong>로 분류됩니다.</p>
+        <p className="chat-classification">
+          {'report' in props
+            ? <>플레이어 유형 <strong>{props.report.player_type ?? '미정'}</strong></>
+            : <>현재 당신은 <strong>{props.scenario.classification}</strong>로 분류됩니다.</>}
+        </p>
       </section>
 
-      <section aria-labelledby="chat-records-heading">
-        <header className="chat-panel-heading">
-          <span>획득한 기록</span>
-          <h3 id="chat-records-heading">아카이브 {String(records.length).padStart(2, '0')}</h3>
-        </header>
-        {records.length > 0 ? <ol className="chat-records">
-          {records.map(({ kind, name, description }, index) => (
-            <li key={name}>
-              <span className="chat-record-index" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-              <div>
-                <p className="chat-record-kind">{kind}</p>
-                <h4>{name}</h4>
-                <p className="chat-record-description">{description}</p>
-              </div>
-            </li>
-          ))}
-        </ol> : <p className="chat-records-empty">아직 획득한 기록이 없습니다.</p>}
-        <p className="chat-record-note">기록은 자동 갱신됨 / 열람 등급 수상함</p>
-      </section>
+      {live ? (
+        <section aria-labelledby="chat-persona-heading">
+          <header className="chat-panel-heading">
+            <span>인물 기록</span>
+            <h3 id="chat-persona-heading">주인공 특성</h3>
+          </header>
+          <dl className="report-persona">
+            {live.persona.map(({ key, value }) => (
+              <div key={key}><dt>{key}</dt><dd>{value}</dd></div>
+            ))}
+          </dl>
+        </section>
+      ) : (
+        <section aria-labelledby="chat-records-heading">
+          <header className="chat-panel-heading">
+            <span>획득한 기록</span>
+            <h3 id="chat-records-heading">아카이브 {String(records.length).padStart(2, '0')}</h3>
+          </header>
+          {records.length > 0 ? <ol className="chat-records">
+            {records.map(({ kind, name, description }, index) => (
+              <li key={name}>
+                <span className="chat-record-index" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                <div>
+                  <p className="chat-record-kind">{kind}</p>
+                  <h4>{name}</h4>
+                  <p className="chat-record-description">{description}</p>
+                </div>
+              </li>
+            ))}
+          </ol> : <p className="chat-records-empty">아직 획득한 기록이 없습니다.</p>}
+          <p className="chat-record-note">기록은 자동 갱신됨 / 열람 등급 수상함</p>
+        </section>
+      )}
     </aside>
   );
 }
@@ -557,6 +609,9 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
     try {
       const response = await submitTurn(session.session_id, action, controller.signal);
       if (request.current !== controller) return;
+      if (response.session_id !== session.session_id || response.turn <= session.turn) {
+        throw new GameApiError('현재 회차와 턴이 일치하지 않습니다. 다시 시도해 주세요.');
+      }
       const entries: ChatEntry[] = [{ kind: 'narrative', text: response.narrative }];
       if (response.trust_delta !== 0) {
         const change = response.trust_delta > 0 ? '상승했습니다.' : '하락했습니다.';
@@ -790,6 +845,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
     followLog.current = true;
     if (logRef.current) logRef.current.scrollTop = 0;
     setDraft('');
+    setShowDashboard(false);
     game.reset();
   }
 
@@ -848,6 +904,18 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
             showDashboard={showDashboard}
             onToggleDashboard={() => setShowDashboard((previous) => !previous)}
           />}
+          {game.session && (
+            <button
+              type="button"
+              className="chat-mobile-stats report-toggle"
+              aria-controls="chat-dashboard"
+              aria-expanded={showDashboard}
+              onClick={() => setShowDashboard(previous => !previous)}
+            >
+              <ReportIcon />
+              {showDashboard ? '보고서 닫기' : '상태 보고서'}
+            </button>
+          )}
           {game.session && <SceneBanner key={game.session.asset_key} assetKey={game.session.asset_key} sceneId={game.session.scene_id} />}
         </div>
 
@@ -938,7 +1006,9 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
           </p>
         </form>
       </section>
-      {game.session ? <PersonaHud session={game.session} /> : <ChatDashboard open={showDashboard} scenario={scenario} />}
+      {game.session
+        ? <ChatDashboard open={showDashboard} turn={game.session.turn} report={game.session.report} />
+        : <ChatDashboard open={showDashboard} scenario={scenario} />}
       <button className="chat-help" type="button" aria-label="도움말" onClick={() => setDialog('help')}>?</button>
       <dialog ref={dialogRef} className="chat-dialog" aria-labelledby="chat-dialog-heading" onClose={() => setDialog('')}>
         <h2 id="chat-dialog-heading">도움말</h2>
