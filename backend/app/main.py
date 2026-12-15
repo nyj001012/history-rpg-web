@@ -59,9 +59,16 @@ def create_app(
                     stack.callback(client.close)
                     await stack.enter_async_context(client.aio)
                     if turn is None:
-                        turn = create_gemini_transport(client, settings.model)
+                        turn = create_gemini_transport(
+                            client, settings.model, thinking_budget=settings.thinking_budget
+                        )
                     if opening is None:
-                        opening = create_gemini_transport(client, settings.model, opening=True)
+                        opening = create_gemini_transport(
+                            client,
+                            settings.model,
+                            opening=True,
+                            thinking_budget=settings.thinking_budget,
+                        )
 
                 server.state.gm_provider = (
                     GeminiProvider(turn, settings.timeout_seconds) if turn is not None else None

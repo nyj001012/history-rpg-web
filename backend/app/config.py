@@ -7,6 +7,7 @@ from pathlib import Path
 
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
 DEFAULT_GEMINI_TIMEOUT_SECONDS = 20.0
+DEFAULT_GEMINI_THINKING_BUDGET = 0
 DEFAULT_ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 
 
@@ -41,6 +42,7 @@ class GeminiSettings:
     api_key: str = field(repr=False)
     model: str
     timeout_seconds: float = DEFAULT_GEMINI_TIMEOUT_SECONDS
+    thinking_budget: int | None = DEFAULT_GEMINI_THINKING_BUDGET
 
     @classmethod
     def from_environment(cls) -> "GeminiSettings":
@@ -57,11 +59,29 @@ class GeminiSettings:
                 "GEMINI_TIMEOUT_SECONDS must be a positive finite number"
             ) from None
 
+        raw_budget = getenv(
+            "GEMINI_THINKING_BUDGET", file_values.get("GEMINI_THINKING_BUDGET", "")
+        ).strip()
+        if not raw_budget:
+            thinking_budget = DEFAULT_GEMINI_THINKING_BUDGET
+        else:
+            try:
+                thinking_budget = int(raw_budget)
+            except ValueError:
+                raise ValueError(
+                    "GEMINI_THINKING_BUDGET must be a non-negative integer"
+                ) from None
+            if thinking_budget < 0:
+                raise ValueError(
+                    "GEMINI_THINKING_BUDGET must be a non-negative integer"
+                )
+
         return cls(
             api_key=getenv("GEMINI_API_KEY", file_values.get("GEMINI_API_KEY", "")).strip(),
             model=getenv("GEMINI_MODEL", file_values.get("GEMINI_MODEL", "")).strip()
             or DEFAULT_GEMINI_MODEL,
             timeout_seconds=timeout_seconds,
+            thinking_budget=thinking_budget,
         )
 
 

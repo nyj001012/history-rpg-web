@@ -15,6 +15,7 @@ def env_file(monkeypatch, tmp_path):
         "GEMINI_API_KEY",
         "GEMINI_MODEL",
         "GEMINI_TIMEOUT_SECONDS",
+        "GEMINI_THINKING_BUDGET",
         "DB_URI",
         "DB_NAME",
     ):
@@ -32,6 +33,7 @@ def test_gemini_defaults_without_env_file(env_file):
     assert settings.api_key == ""
     assert settings.model == "gemini-4-hydrogen"
     assert settings.timeout_seconds == 20.0
+    assert settings.thinking_budget == 0
 
 
 def test_gemini_timeout_defaults_with_a_dotenv_comment_and_no_value(env_file):
@@ -52,6 +54,21 @@ def test_gemini_rejects_invalid_timeout(env_file, monkeypatch, value):
     monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", value)
 
     with pytest.raises(ValueError, match="GEMINI_TIMEOUT_SECONDS"):
+        GeminiSettings.from_environment()
+
+
+@pytest.mark.parametrize(("value", "expected"), [("0", 0), (" 512 ", 512), ("   ", 0)])
+def test_gemini_thinking_budget(env_file, monkeypatch, value, expected):
+    monkeypatch.setenv("GEMINI_THINKING_BUDGET", value)
+
+    assert GeminiSettings.from_environment().thinking_budget == expected
+
+
+@pytest.mark.parametrize("value", ["-1", "1.5", "abc", "true"])
+def test_gemini_rejects_invalid_thinking_budget(env_file, monkeypatch, value):
+    monkeypatch.setenv("GEMINI_THINKING_BUDGET", value)
+
+    with pytest.raises(ValueError, match="GEMINI_THINKING_BUDGET"):
         GeminiSettings.from_environment()
 
 
