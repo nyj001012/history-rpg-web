@@ -181,3 +181,20 @@ def test_gm_decision_clamps_runaway_npc_reaction():
 
     assert decision.npc_reaction == "이 미친 시국에 빵이라니, 정신이 나갔군!"
     assert len(decision.npc_reaction) <= 80
+
+
+def test_gm_decision_squashes_repeated_characters_in_narrative_and_choices():
+    from app.schemas.gm import GMDecision
+
+    decision = GMDecision(
+        narrative="폭동입니까" + ("아" * 200) + "!",
+        tendency="radical",
+        trust_delta=-5,
+        scene_id=5,
+        choices=["만세엣" + ("!" * 200)],
+        npc_reaction="어어어" + ("억" * 100),
+    )
+
+    assert decision.narrative == "폭동입니까아아아!"
+    assert decision.choices == ["만세엣!!!"]
+    assert decision.npc_reaction == "어어어억억억"

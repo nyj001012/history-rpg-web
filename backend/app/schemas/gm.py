@@ -7,6 +7,11 @@ from .common import Choices, GameModel, NonEmptyText, SceneId, Tendency, TrustDe
 
 
 _MAX_NPC_REACTION_LENGTH = 80
+_MAX_CHOICE_LENGTH = 120
+
+
+def _squash_repeated_chars(text: str) -> str:
+    return re.sub(r"(.)\1{4,}", r"\1\1\1", text)
 
 
 class GMDecision(GameModel):
@@ -24,7 +29,7 @@ class GMDecision(GameModel):
     @field_validator("npc_reaction")
     @classmethod
     def normalize_reaction(cls, value: str | None) -> str | None:
-        normalized = " ".join((value or "").split())
+        normalized = _squash_repeated_chars(" ".join((value or "").split()))
         if not normalized:
             return None
         if len(normalized) <= _MAX_NPC_REACTION_LENGTH:
@@ -37,9 +42,23 @@ class GMDecision(GameModel):
     @field_validator("narrative")
     @classmethod
     def validate_narrative(cls, value: str) -> str:
-        if not value.strip():
+        normalized = _squash_repeated_chars(value)
+        if not normalized.strip():
             raise ValueError("지문이 비어 있습니다.")
-        return value
+        return normalized
+
+    @field_validator("choices")
+    @classmethod
+    def normalize_choices(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for choice in value:
+            text = _squash_repeated_chars(" ".join(choice.split()))
+            if not text:
+                continue
+            if len(text) > _MAX_CHOICE_LENGTH:
+                text = f"{text[: _MAX_CHOICE_LENGTH - 3].rstrip()}..."
+            cleaned.append(text)
+        return cleaned
 
     @field_validator("ending")
     @classmethod
