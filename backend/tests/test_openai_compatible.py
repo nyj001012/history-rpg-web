@@ -198,3 +198,16 @@ def test_gm_decision_squashes_repeated_characters_in_narrative_and_choices():
     assert decision.narrative == "폭동입니까아아아!"
     assert decision.choices == ["만세엣!!!"]
     assert decision.npc_reaction == "어어어억억억"
+
+
+def test_gm_decision_separates_sentences_with_newlines():
+    from app.schemas.gm import GMDecision
+
+    decision = GMDecision(
+        narrative="첫 문장입니다.둘째 문장입니다! 셋째 문장입니까? 넷째 문장입니다.",
+        tendency="moderate",
+        trust_delta=0,
+        scene_id=1,
+    )
+
+    assert decision.narrative == "첫 문장입니다.\n둘째 문장입니다!\n셋째 문장입니까?\n넷째 문장입니다."

@@ -45,6 +45,9 @@ class GMDecision(GameModel):
         normalized = _squash_repeated_chars(value)
         if not normalized.strip():
             raise ValueError("지문이 비어 있습니다.")
+        # 문장 부호(.!?) 뒤에 공백/줄바꿈 없이 바로 다음 문장이 이어지거나 한 줄에 붙어 있으면 줄바꿈으로 구분합니다.
+        normalized = re.sub(r"([.!?]+)(?=[^\s.!?\"'”’)\]])", r"\1\n", normalized)
+        normalized = re.sub(r"([.!?]+)[ \t]+(?=[^\s])", r"\1\n", normalized)
         return normalized
 
     @field_validator("choices")
