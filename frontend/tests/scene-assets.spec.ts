@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { confirmPersona } from './persona';
+
 const chapterPath = '/#play/french-revolution';
 const chapterId = 'ch1_revolution';
 const sessionId = 'e2e-scene-session';
@@ -27,6 +29,8 @@ async function mockGame(page: Page, startingAssetKey = openingKey) {
       turn: 1,
       narrative: '광장에 군중이 모이고 있습니다.',
       current_trust: 50,
+      persona: [],
+      stats: { trust: 50, wealth: 35, influence: 35 },
       scene_id: 1,
       asset_key: startingAssetKey,
       choices: [openingChoice],
@@ -77,6 +81,7 @@ test('FE-ASSET-01 장면 PNG가 404이면 대체 카드를 표시하고 턴을 �
   await page.route(`**${imagePath(defaultKey)}`, (route) => route.fulfill({ status: 404 }));
   await servePng(page, nextKey);
   await page.goto(chapterPath);
+  await confirmPersona(page);
   await expectFallback(page, defaultKey, openingSlot);
 
   const turnRequest = page.waitForRequest((request) =>
@@ -98,6 +103,7 @@ test('FE-ASSET-02 200 응답을 PNG로 디코딩할 수 없으면 대체 카드�
     body: 'corrupt image payload',
   }));
   await page.goto(chapterPath);
+  await confirmPersona(page);
   await expectFallback(page, openingKey, openingSlot);
 });
 
@@ -106,6 +112,7 @@ test('FE-ASSET-03 다음 장면의 PNG가 로드되면 대체 카드에서 이�
   await page.route(`**${imagePath(openingKey)}`, (route) => route.fulfill({ status: 404 }));
   await servePng(page, nextKey);
   await page.goto(chapterPath);
+  await confirmPersona(page);
   await expectFallback(page, openingKey, openingSlot);
 
   await page.getByRole('button', { name: openingChoice, exact: true }).click();
@@ -118,6 +125,7 @@ test('FE-ASSET-04 이전 장면의 지연된 오류가 새 이미지를 가리�
   await servePng(page, openingKey);
   await servePng(page, nextKey);
   await page.goto(chapterPath);
+  await confirmPersona(page);
   await expectLoadedImage(page, openingKey);
   const previousImage = await sceneImage(page, openingKey).elementHandle();
 

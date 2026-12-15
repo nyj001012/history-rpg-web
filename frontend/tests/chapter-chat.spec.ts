@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { confirmPersona } from './persona';
+
 const chapterPath = '/#play/french-revolution';
 const chapterId = 'ch1_revolution';
 const opening = {
@@ -8,6 +10,8 @@ const opening = {
   turn: 1,
   narrative: '광장에 시민들이 모여듭니다.',
   current_trust: 50,
+  persona: [],
+  stats: { trust: 50, wealth: 35, influence: 35 },
   scene_id: 1,
   asset_key: 'ch1_revolution_scene_01',
   choices: ['군중 대표에게 다가간다', '광장을 살펴본다'],
@@ -62,8 +66,9 @@ test('세션을 시작해 선택지와 자유 입력으로 진행하고 엔딩�
   });
 
   await page.goto(chapterPath);
+  await confirmPersona(page);
   await expect(page.getByText(opening.narrative, { exact: true })).toBeVisible();
-  expect(starts).toEqual([{ method: 'POST', body: { chapter_id: chapterId } }]);
+  expect(starts).toEqual([{ method: 'POST', body: { chapter_id: chapterId, persona_input: null } }]);
   await expect(trust(page)).toHaveAttribute('aria-valuenow', '50');
 
   const choice = page.getByRole('button', { name: opening.choices[0], exact: true });
@@ -103,6 +108,7 @@ test('세션을 시작해 선택지와 자유 입력으로 진행하고 엔딩�
   ]);
 
   await endingCard.getByRole('button', { name: '처음부터 다시 시작' }).click();
+  await confirmPersona(page);
   await expect(log.getByText(restart.narrative, { exact: true })).toBeVisible();
   expect(starts).toHaveLength(2);
   await expect(trust(page)).toHaveAttribute('aria-valuenow', '50');
@@ -124,12 +130,12 @@ test('시작 API의 503 오류를 표시하고 다시 시도한다', async ({ pa
   });
 
   await page.goto(chapterPath);
+  await confirmPersona(page);
   await expect(page.getByRole('alert')).toContainText(detail);
-  await expect(actionInput(page)).toBeDisabled();
-  await expect(send(page)).toBeDisabled();
+  await expect(actionInput(page)).toHaveCount(0);
   expect(attempts).toBe(1);
 
-  await retry(page).click();
+  await confirmPersona(page);
   await expect(page.getByText(opening.narrative, { exact: true })).toBeVisible();
   await expect(actionInput(page)).toBeEditable();
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -150,6 +156,7 @@ test('턴의 연결 실패 후 같은 행동을 로그에 한 번만 남기고 �
   });
 
   await page.goto(chapterPath);
+  await confirmPersona(page);
   await actionInput(page).fill(action);
   await send(page).click();
   await expect(page.getByRole('alert')).toContainText('연결할 수 없습니다');
@@ -166,4 +173,50 @@ test('턴의 연결 실패 후 같은 행동을 로그에 한 번만 남기고 �
   await expect(trust(page)).toHaveAttribute('aria-valuenow', '58');
   const request = { session_id: opening.session_id, player_input: action };
   expect(attempts).toEqual([request, request]);
+});
+
+test('F01 F02 설정을 확인하고 실패하면 초안을 유지한 채 다시 확인한다', async ({ page }) => {
+  const requests: unknown[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/game/start', async (route) => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1) {
+      await pending;
+      await route.fulfill({ status: 503, json: { detail: '혼잡합니다.' } });
+    } else {
+      await route.fulfill({ json: opening });
+    }
+  });
+  await page.goto(chapterPath);
+  await expect(page.getByRole('heading', { name: '당신은 어떤 사람입니까?' })).toBeVisible();
+  await expect(page.getByRole('log')).toHaveCount(0);
+  const input = page.getByRole('textbox');
+  await page.getByText('몰락한 귀족', { exact: true }).click();
+  await expect(input).toHaveValue('몰락한 귀족');
+  await input.fill('가'.repeat(301));
+  await input.press('Enter');
+  if ((await input.inputValue()).length > 300) {
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  } else {
+    await page.getByText('다시 생각해 보겠습니다.').click();
+  }
+  const text = ' ' + '가'.repeat(298) + ' ';
+  await input.fill(text);
+  await input.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('이대로 시작하시겠습니까?');
+  await expect(dialog).toContainText(text.trim());
+  await dialog.getByText('다시 생각해 보겠습니다.').click();
+  await expect(input).toHaveValue(text);
+  expect(requests).toHaveLength(0);
+  await input.press('Enter');
+  await dialog.getByText('맞습니다.', { exact: true }).dblclick();
+  await expect.poll(() => requests.length).toBe(1);
+  release();
+  await expect(page.getByRole('alert')).toContainText('혼잡합니다.');
+  await expect(input).toHaveValue(text);
+  await confirmPersona(page);
+  await expect(actionInput(page)).toBeEditable();
+  expect(requests).toEqual(Array(2).fill({ chapter_id: chapterId, persona_input: text }));
 });

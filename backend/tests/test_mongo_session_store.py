@@ -43,12 +43,14 @@ async def _creates_playthrough(database, store_type):
     assert row["user_id"] == USER_ID
     assert row["chapter_id"] == CHAPTER.chapter_id
     assert row["status"] == "active"
-    assert row["state"] == {
+    assert row["state"]["persona"]
+    assert row["state"].items() >= {
+        "stats": dict(trust=CHAPTER.initial_trust, wealth=35, influence=35),
         "turn": 1,
         "current_trust": CHAPTER.initial_trust,
         "scene_id": CHAPTER.initial_scene,
         "ending": None,
-    }
+    }.items()
 
 
 async def _restores_latest_four_turns(database, store_type):

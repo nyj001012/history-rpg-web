@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, useAnimationControls } from 'framer-motion';
+import { PersonaSetup } from './Protagonist';
 import { GameApiError, startGame, submitTurn, type StartResponse, type TurnResponse } from './api/gameApi';
 import { GameHeader, ReportIcon, useGameTextSize } from './EndingArchive.tsx';
 
@@ -491,11 +492,11 @@ function updateConversation(state: Conversation, event: ConversationEvent): Conv
 type BackendGame = {
   session: StartResponse | TurnResponse | null;
   log: ChatEntry[];
-  phase: 'starting' | 'ready' | 'submitting';
+  phase: 'setup' | 'starting' | 'ready' | 'submitting';
   failure: { message: string; action: string | null } | null;
 };
 
-const startingGame: BackendGame = { session: null, log: [], phase: 'starting', failure: null };
+const startingGame: BackendGame = { session: null, log: [], phase: 'setup', failure: null };
 
 function gameErrorMessage(error: unknown) {
   return error instanceof GameApiError ? error.message : '게임 서버의 응답을 읽을 수 없습니다.';
@@ -505,14 +506,14 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
   const [game, setGame] = useState(startingGame);
   const request = useRef<AbortController | null>(null);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (personaInput: string | null) => {
     if (!chapterId || request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    setGame(startingGame);
+    setGame({ ...startingGame, phase: 'starting' });
 
     try {
-      const session = await startGame(chapterId, controller.signal);
+      const session = await startGame(chapterId, personaInput, controller.signal);
       if (request.current !== controller) return;
       setGame({
         session,
@@ -524,7 +525,6 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
       if (request.current !== controller) return;
       setGame({
         ...startingGame,
-        phase: 'ready',
         failure: { message: gameErrorMessage(error), action: null },
       });
     } finally {
@@ -533,12 +533,11 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
   }, [chapterId, setting]);
 
   useEffect(() => {
-    void start();
     return () => {
       request.current?.abort();
       request.current = null;
     };
-  }, [start]);
+  }, []);
 
   const { session } = game;
   const ending = session && 'ending' in session ? session.ending : null;
@@ -581,7 +580,7 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
     }
   }
 
-  return { ...game, ending, canSubmit, start, play };
+  return { ...game, ending, canSubmit, start, play, reset: () => setGame(startingGame) };
 }
 
 const sceneSlots = [
@@ -684,7 +683,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
 
   useEffect(() => {
     headingRef.current?.focus();
-  }, []);
+  }, [game.session?.session_id]);
 
   useEffect(() => {
     const row = suggestionsRef.current;
@@ -700,7 +699,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
 
     row.addEventListener('wheel', scrollSuggestions, { passive: false });
     return () => row.removeEventListener('wheel', scrollSuggestions);
-  }, []);
+  }, [game.session?.session_id]);
 
   useLayoutEffect(() => {
     if (!reveal) return;
@@ -791,7 +790,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
     followLog.current = true;
     if (logRef.current) logRef.current.scrollTop = 0;
     setDraft('');
-    void game.start();
+    game.reset();
   }
 
   function retryBackendGame() {
@@ -826,6 +825,9 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
   }
 
   if (!scenario) return null;
+  if (usesBackend && !game.session) {
+    return <PersonaSetup pending={game.phase === 'starting'} error={game.failure?.message} onStart={game.start} />;
+  }
 
   return (
     <main className="chapter-chat" data-game-text-size={textSize}>
@@ -873,7 +875,6 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
         </div>
 
         <form className="chat-composer" onSubmit={submitAction}>
-          {usesBackend && game.phase === 'starting' && <p className="chat-game-status" role="status">게임을 시작하는 중입니다.</p>}
           {usesBackend && game.phase === 'submitting' && <p className="chat-game-status" role="status">턴 응답을 기다리는 중입니다.</p>}
           {game.failure && (
             <div className="chat-game-error">

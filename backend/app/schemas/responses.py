@@ -1,16 +1,28 @@
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 from .common import Choices, GameModel, NonEmptyText, SceneId, Tendency, TrustDelta
+from .persona import Persona, PlayerStats, Score
 
 
-class StartResponse(GameModel):
+class PlayerResponse(GameModel):
+    persona: Persona
+    stats: PlayerStats
+    current_trust: Score
+
+    @model_validator(mode="after")
+    def check_trust(self) -> Self:
+        if self.current_trust != self.stats.trust:
+            raise ValueError("현재 신뢰도가 스탯과 다릅니다.")
+        return self
+
+
+class StartResponse(PlayerResponse):
     session_id: NonEmptyText
     chapter_id: NonEmptyText
     turn: Literal[1]
     narrative: NonEmptyText
-    current_trust: Literal[50]
     scene_id: SceneId
     asset_key: str
     choices: Choices

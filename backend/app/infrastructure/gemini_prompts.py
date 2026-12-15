@@ -17,6 +17,9 @@ def load_gm_system_instruction(path: Path = DEFAULT_GM_SYSTEM_PROMPT_PATH) -> st
 
 
 GM_SYSTEM_INSTRUCTION = load_gm_system_instruction()
+OPENING_SYSTEM_INSTRUCTION = load_gm_system_instruction(
+    DEFAULT_GM_SYSTEM_PROMPT_PATH.with_name("opening.md")
+)
 
 
 def serialize_context(context: GMTurnContext) -> str:

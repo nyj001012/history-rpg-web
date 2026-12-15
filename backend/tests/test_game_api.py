@@ -64,7 +64,10 @@ def test_be_01_start_and_first_turn(publish_assets):
         assert isinstance(opening['choices'], list)
         assert len(opening['choices']) <= 4
         assert all(type(choice) is str for choice in opening['choices'])
+        assert opening['persona']
         assert opening == {
+            'persona': opening['persona'],
+            'stats': dict(trust=50, wealth=35, influence=35),
             'session_id': session_id,
             'chapter_id': CHAPTER,
             'turn': 1,

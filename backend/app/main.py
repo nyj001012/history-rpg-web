@@ -1,10 +1,11 @@
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 
 from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
+from .application.opening import get_opening
 from .config import GeminiSettings, MongoSettings
 from .domain.chapter.constants import CHAPTERS
 from .domain.session.exceptions import SessionEnded, SessionNotFound
@@ -31,7 +32,9 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def create_app(gm_transport: GMTransport | None = None) -> FastAPI:
+def create_app(
+    gm_transport: GMTransport | None = None, opening_transport: GMTransport | None = None
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(server: FastAPI) -> AsyncIterator[None]:
         configure_logging()
@@ -48,25 +51,25 @@ def create_app(gm_transport: GMTransport | None = None) -> FastAPI:
                 server.state.game_sessions = MongoSessionStore(database)
                 server.state.historical_sources = HistoricalSourceStore(database)
 
-            if gm_transport is not None or not settings.api_key:
+            async with AsyncExitStack() as stack:
+                turn = gm_transport
+                opening = opening_transport
+                if settings.api_key and (turn is None or opening is None):
+                    client = create_gemini_client(settings)
+                    stack.callback(client.close)
+                    await stack.enter_async_context(client.aio)
+                    if turn is None:
+                        turn = create_gemini_transport(client, settings.model)
+                    if opening is None:
+                        opening = create_gemini_transport(client, settings.model, opening=True)
+
                 server.state.gm_provider = (
-                    GeminiProvider(gm_transport, settings.timeout_seconds)
-                    if gm_transport is not None
-                    else None
+                    GeminiProvider(turn, settings.timeout_seconds) if turn is not None else None
+                )
+                server.state.opening_provider = (
+                    GeminiProvider(opening, settings.timeout_seconds) if opening is not None else None
                 )
                 yield
-                return
-
-            client = create_gemini_client(settings)
-            try:
-                async with client.aio:
-                    transport = create_gemini_transport(client, settings.model)
-                    server.state.gm_provider = GeminiProvider(
-                        transport, settings.timeout_seconds
-                    )
-                    yield
-            finally:
-                client.close()
         finally:
             if mongo_client is not None:
                 await mongo_client.close()
@@ -85,10 +88,13 @@ def create_app(gm_transport: GMTransport | None = None) -> FastAPI:
         if chapter is None:
             raise HTTPException(status_code=404, detail="지원하지 않는 챕터입니다.")
         store: SessionStore | MongoSessionStore = request.app.state.game_sessions
+        opening = await get_opening(
+            chapter, body.persona_input, request.app.state.opening_provider
+        )
         if isinstance(store, MongoSessionStore):
-            session = await store.create(chapter)
+            session = await store.create(chapter, opening)
         else:
-            session = store.create(chapter)
+            session = store.create(chapter, opening)
         return session.opening_response()
 
     @server.post(

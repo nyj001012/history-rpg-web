@@ -22,7 +22,8 @@ from ..domain.documents import (
 )
 from ..domain.session.exceptions import SessionNotFound
 from ..domain.session.game_session import GameSession, TurnRecord
-from ..schemas.responses import TurnResponse
+from ..schemas.persona import Opening, PlayerStats
+from ..schemas.responses import StartResponse, TurnResponse
 
 
 # Stores on the same event loop share locks without retaining idle session IDs.
@@ -44,9 +45,18 @@ def _session_lock(session_id: str) -> Lock:
     return lock
 
 
-def _session_state(session: GameSession) -> dict[str, int | str | None]:
+def _restore_stats(data: dict[str, Any]) -> PlayerStats:
+    if "stats" in data:
+        return PlayerStats.model_validate(data["stats"])
+    return PlayerStats(trust=data["current_trust"], wealth=35, influence=35)
+
+
+def _session_state(session: GameSession) -> dict[str, Any]:
     return {
         "turn": session.turn,
+        "persona": [item.model_dump() for item in session.persona],
+        "stats": session.stats.model_dump(),
+        "opening": session.first_scene.model_dump(exclude={"persona"}),
         "current_trust": session.current_trust,
         "scene_id": session.scene_id,
         "ending": session.ending,
@@ -101,9 +111,9 @@ class MongoSessionStore:
         self._clear_endings = database[COLLECTION_CLEAR_ENDINGS]
 
     async def create(
-        self, chapter: ChapterConfig, user_id: str = "anonymous"
+        self, chapter: ChapterConfig, opening: Opening | None = None, user_id: str = "anonymous"
     ) -> GameSession:
-        session = GameSession(token_urlsafe(32), chapter)
+        session = GameSession(token_urlsafe(32), chapter, opening)
         now = datetime.now(UTC)
         playthrough = PlaythroughDocument(
             playthrough_id=session.session_id,
@@ -144,7 +154,12 @@ class MongoSessionStore:
             self._chapters[playthrough.chapter_id],
         )
         session.turn = playthrough.state["turn"]
-        session.current_trust = playthrough.state["current_trust"]
+        session.stats = _restore_stats(playthrough.state)
+        first_scene = playthrough.state.get("opening", session.first_scene.model_dump())
+        session.first_scene = StartResponse.model_validate({
+            **first_scene, "persona": playthrough.state.get("persona", [])
+        })
+        session.persona = list(session.first_scene.persona)
         session.scene_id = playthrough.state["scene_id"]
         session.ending = playthrough.state["ending"]
         logs = await (

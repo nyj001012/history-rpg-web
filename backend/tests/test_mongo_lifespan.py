@@ -12,7 +12,6 @@ from app.infrastructure.session_store import SessionStore
 
 def test_lifespan_uses_in_memory_store_without_db_uri(monkeypatch):
     monkeypatch.delenv("DB_URI", raising=False)
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     create_client = Mock()
     monkeypatch.setattr(main, "create_mongo_client", create_client)
     app = main.create_app()
@@ -28,7 +27,6 @@ def mongo_startup(monkeypatch):
     settings = MongoSettings(uri="mongodb://localhost:27017", db_name="game_test")
     monkeypatch.setenv("DB_URI", settings.uri)
     monkeypatch.setenv("DB_NAME", settings.db_name)
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     database = MagicMock()
     mongo_client = Mock(get_database=Mock(return_value=database), close=AsyncMock())
     create_client = Mock(return_value=mongo_client)

@@ -3,6 +3,12 @@ from base64 import b64decode
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def isolate_gemini(monkeypatch):
+    # 빈 환경 변수로 로컬 .env의 실제 키보다 우선하도록 한다.
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+
+
 @pytest.fixture
 def asset_registry():
     from app.domain.session.scene_assets import REGISTERED_ASSET_KEYS
