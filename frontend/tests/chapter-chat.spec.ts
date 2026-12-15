@@ -389,10 +389,10 @@ for (const width of [390, 1280]) {
     await expect(fields).toHaveCount(3);
     const animations = await fields.evaluateAll(items => items.map(item => {
       const style = getComputedStyle(item);
-      return [style.animationName, style.animationDelay];
+      return [style.animationName, style.animationDuration, style.animationDelay];
     }));
     expect(animations).toEqual([
-      ['persona-rise', '0s'], ['persona-rise', '0.14s'], ['persona-rise', '0.28s'],
+      ['persona-rise', '0.76s', '0s'], ['persona-rise', '0.76s', '0.22s'], ['persona-rise', '0.76s', '0.44s'],
     ]);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     for (const field of await fields.all()) {

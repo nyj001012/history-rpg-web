@@ -2011,6 +2011,50 @@
   background-size: cover, 30px 30px, 30px 30px;
 }
 
+/* At normal speed the sharp monochrome frame holds from 378ms to 1004ms. */
+@keyframes chapter-impact {
+  0% { transform: scale(1); filter: blur(0); }
+  6.2687% { transform: scale(1.075); filter: blur(7px); }
+  26.9552%, 74.9254% { transform: scale(1.035); filter: blur(0); opacity: 1; }
+  100% { transform: scale(1.035); filter: blur(0); opacity: 0; }
+}
+
+@keyframes chapter-freeze {
+  0% {
+    filter: grayscale(0);
+    /* easeOutCirc: sqrt(1 - (t - 1)^2) */
+    animation-timing-function: cubic-bezier(0, .55, .45, 1);
+    animation-timing-function: linear(
+      0, .1411 1%, .2431 3%, .3122 5%, .4359 10%, .6 20%, .7141 30%,
+      .8 40%, .866 50%, .9165 60%, .9539 70%, .9798 80%, .995 90%, 1
+    );
+  }
+  28.2090%, 82.4478% { filter: grayscale(1); }
+  100% { filter: grayscale(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chapter-entering::view-transition-group(root) {
+    animation: chapter-freeze var(--chapter-impact-duration) both;
+    overflow: clip;
+  }
+
+  .chapter-entering::view-transition-old(root) {
+    z-index: 1;
+    mix-blend-mode: normal;
+    animation: chapter-impact var(--chapter-impact-duration) ease-out both;
+  }
+
+  .chapter-entering::view-transition-new(root) {
+    mix-blend-mode: normal;
+    animation: none;
+  }
+
+  .chapter-entering .persona-sheet > :where(h1, .persona-presets, input) {
+    animation-play-state: paused;
+  }
+}
+
 @keyframes persona-rise {
   from { opacity: 0; transform: translateY(16px); }
   to { opacity: 1; transform: translateY(0); }
@@ -2019,15 +2063,15 @@
 @media (prefers-reduced-motion: no-preference) {
   .persona-sheet > :where(h1, .persona-presets, input) {
     /* easeInQuart, t^4 sampled at 5% intervals */
-    animation: persona-rise 480ms cubic-bezier(.895, .03, .685, .22) backwards;
+    animation: persona-rise 760ms cubic-bezier(.895, .03, .685, .22) backwards;
     animation-timing-function: linear(
       0, .000006, .0001, .000506, .0016, .003906, .0081, .015006, .0256, .041006,
       .0625, .091506, .1296, .178506, .2401, .316406, .4096, .522006, .6561, .814506, 1
     );
   }
 
-  .persona-sheet > .persona-presets { animation-delay: 140ms; }
-  .persona-sheet > input { animation-delay: 280ms; }
+  .persona-sheet > .persona-presets { animation-delay: 220ms; }
+  .persona-sheet > input { animation-delay: 440ms; }
 }
 
 .persona-sheet {
