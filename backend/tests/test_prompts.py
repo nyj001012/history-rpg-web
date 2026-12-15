@@ -64,3 +64,14 @@ def test_blank_gm_prompt_raises_value_error(tmp_path, content):
 
     with pytest.raises(ValueError):
         load_gm_system_instruction(path)
+
+
+def test_opening_limits_inference_to_player_input():
+    from app.infrastructure.gemini_prompts import OPENING_SYSTEM_INSTRUCTION
+
+    prompt = OPENING_SYSTEM_INSTRUCTION
+    assert "하루 벌어 하루 먹고 사는 파리의 하층 노동자" in prompt
+    assert "당일 식량과 주거비를 걱정해야 하는 극빈층" in prompt
+    assert "비밀은 사용자가 명시한 경우에만" in prompt
+    assert "숨겨 둔 돈을 꺼내는 선택지를 만들면 안 됩니다" in prompt
+    assert "persona_input이 null인 무작위 생성에는 이 근거 검사를 적용하지 마세요" in prompt

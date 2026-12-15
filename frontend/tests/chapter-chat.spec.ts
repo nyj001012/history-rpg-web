@@ -379,3 +379,25 @@ test('FE-14 모의 챕터는 기존 보고서를 유지한다', async ({ page })
   await page.goto('/#play/last-night-of-joseon');
   await expect(page.locator('#chat-dashboard')).toContainText('상태 보고서 1897-10');
 });
+
+for (const width of [390, 1280]) {
+  test(`페르소나 입력 화면의 등장 순서와 모션 줄이기 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto(chapterPath);
+    const fields = page.locator('.persona-sheet > :is(h1, .persona-presets, input)');
+    await expect(fields).toHaveCount(3);
+    const animations = await fields.evaluateAll(items => items.map(item => {
+      const style = getComputedStyle(item);
+      return [style.animationName, style.animationDuration, style.animationDelay];
+    }));
+    expect(animations).toEqual([
+      ['persona-rise', '0.76s', '0s'], ['persona-rise', '0.76s', '0.22s'], ['persona-rise', '0.76s', '0.44s'],
+    ]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const field of await fields.all()) {
+      await expect(field).toHaveCSS('animation-name', 'none');
+      await expect(field).toBeInViewport();
+    }
+  });
+}

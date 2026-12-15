@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { ChapterChat, hasChatScenario } from './ChapterChat.tsx';
 import { EndingArchiveLayout, GameNavigation, endingArchiveHref, useGameMotionScale } from './EndingArchive.tsx';
@@ -279,7 +280,28 @@ export function ChapterArchive({ archive }: ChapterArchiveProps) {
 
   const startChapter = (): void => {
     if (!selectedChapter) return;
-    window.location.hash = `play/${selectedChapter.id}`;
+    const target = `#play/${selectedChapter.id}`;
+    if (reduceMotion || !document.startViewTransition) {
+      window.location.hash = target;
+      return;
+    }
+
+    const root = document.documentElement;
+    if (root.classList.contains('chapter-entering')) return;
+    root.classList.add('chapter-entering');
+    root.style.setProperty('--chapter-impact-duration', `${1340 * motionScale}ms`);
+    const transition = document.startViewTransition(() => {
+      window.location.hash = target;
+      flushSync(() => {
+        setSelectedChapter(null);
+        setHash(target);
+      });
+    });
+    const finish = () => {
+      root.classList.remove('chapter-entering');
+      root.style.removeProperty('--chapter-impact-duration');
+    };
+    transition.finished.then(finish, finish);
   };
 
   useLayoutEffect(() => {

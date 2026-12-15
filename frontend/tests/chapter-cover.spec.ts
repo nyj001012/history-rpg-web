@@ -55,3 +55,29 @@ test('커버 요청이 404이면 카드와 확인 모달에서 CSS 일러스트�
   await card.click();
   await expectSceneFallback(page.getByRole('dialog', { name: '프랑스 대혁명이(가) 맞습니까?' }), 'gate');
 });
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`챕터 확정 후 인물 설정으로 전환한다 (${reducedMotion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.goto('/');
+    const chapter = page.getByRole('link', { name: '프랑스 대혁명 상세 보기' });
+    await chapter.click();
+    await page.evaluate(() => {
+      document.addEventListener('animationstart', event => {
+        if (event.animationName.startsWith('chapter-')) {
+          document.body.classList.add(event.animationName);
+        }
+      });
+    });
+    await page.getByRole('button', { name: '네', exact: true }).click();
+    await expect(page).toHaveURL(/#play\/french-revolution$/);
+    await expect(page.locator('html')).not.toHaveClass(/chapter-entering/);
+    await expect(page.getByRole('textbox')).toBeFocused();
+    const animated = reducedMotion === 'no-preference' && await page.evaluate(() => !!document.startViewTransition);
+    for (const name of ['chapter-impact', 'chapter-freeze']) {
+      expect(await page.locator('body').evaluate((body, key) => body.classList.contains(key), name)).toBe(animated);
+    }
+    await page.goBack();
+    await expect(chapter).toBeVisible();
+  });
+}
