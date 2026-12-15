@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Request
 
 from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
 from .application.opening import get_opening
-from .config import GeminiSettings, MongoSettings
+from .config import GeminiSettings, LLMSettings, MongoSettings
 from .domain.chapter.constants import CHAPTERS
 from .domain.session.exceptions import SessionEnded, SessionNotFound
 from .infrastructure.gemini import (
@@ -14,6 +14,11 @@ from .infrastructure.gemini import (
     GeminiProvider,
     create_gemini_client,
     create_gemini_transport,
+)
+from .infrastructure.openai_compatible import (
+    OpenAICompatibleProvider,
+    create_openai_compatible_client,
+    create_openai_compatible_transport,
 )
 from .infrastructure.historical_source_store import HistoricalSourceStore
 from .infrastructure.mongo_session_store import MongoSessionStore
@@ -39,6 +44,7 @@ def create_app(
     async def lifespan(server: FastAPI) -> AsyncIterator[None]:
         configure_logging()
         settings = GeminiSettings.from_environment()
+        llm_settings = LLMSettings.from_environment()
         mongo_settings = MongoSettings.from_environment()
         mongo_client = create_mongo_client(mongo_settings) if mongo_settings.uri else None
         try:
@@ -54,28 +60,60 @@ def create_app(
             async with AsyncExitStack() as stack:
                 turn = gm_transport
                 opening = opening_transport
-                if settings.api_key and (turn is None or opening is None):
-                    client = create_gemini_client(settings)
-                    stack.callback(client.close)
-                    await stack.enter_async_context(client.aio)
-                    if turn is None:
-                        turn = create_gemini_transport(
-                            client, settings.model, thinking_budget=settings.thinking_budget
-                        )
-                    if opening is None:
-                        opening = create_gemini_transport(
-                            client,
-                            settings.model,
-                            opening=True,
-                            thinking_budget=settings.thinking_budget,
-                        )
+                use_openai_compatible = llm_settings.provider == "openai_compatible"
+                provider_timeout = (
+                    llm_settings.timeout_seconds
+                    if use_openai_compatible
+                    else settings.timeout_seconds
+                )
 
-                server.state.gm_provider = (
-                    GeminiProvider(turn, settings.timeout_seconds) if turn is not None else None
-                )
-                server.state.opening_provider = (
-                    GeminiProvider(opening, settings.timeout_seconds) if opening is not None else None
-                )
+                if use_openai_compatible:
+                    if llm_settings.api_key and (turn is None or opening is None):
+                        http_client = create_openai_compatible_client(llm_settings)
+                        await stack.enter_async_context(http_client)
+                        if turn is None:
+                            turn = create_openai_compatible_transport(
+                                http_client, llm_settings.model
+                            )
+                        if opening is None:
+                            opening = create_openai_compatible_transport(
+                                http_client, llm_settings.model, opening=True
+                            )
+                    server.state.gm_provider = (
+                        OpenAICompatibleProvider(turn, provider_timeout)
+                        if turn is not None
+                        else None
+                    )
+                    server.state.opening_provider = (
+                        OpenAICompatibleProvider(opening, provider_timeout)
+                        if opening is not None
+                        else None
+                    )
+                else:
+                    if settings.api_key and (turn is None or opening is None):
+                        client = create_gemini_client(settings)
+                        stack.callback(client.close)
+                        await stack.enter_async_context(client.aio)
+                        if turn is None:
+                            turn = create_gemini_transport(
+                                client, settings.model, thinking_budget=settings.thinking_budget
+                            )
+                        if opening is None:
+                            opening = create_gemini_transport(
+                                client,
+                                settings.model,
+                                opening=True,
+                                thinking_budget=settings.thinking_budget,
+                            )
+
+                    server.state.gm_provider = (
+                        GeminiProvider(turn, provider_timeout) if turn is not None else None
+                    )
+                    server.state.opening_provider = (
+                        GeminiProvider(opening, provider_timeout)
+                        if opening is not None
+                        else None
+                    )
                 yield
         finally:
             if mongo_client is not None:

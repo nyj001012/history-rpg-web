@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from app import config
-from app.config import GeminiSettings, MongoSettings
+from app.config import GeminiSettings, LLMSettings, MongoSettings
 
 
 @pytest.fixture
@@ -16,6 +16,11 @@ def env_file(monkeypatch, tmp_path):
         "GEMINI_MODEL",
         "GEMINI_TIMEOUT_SECONDS",
         "GEMINI_THINKING_BUDGET",
+        "LLM_PROVIDER",
+        "LLM_BASE_URL",
+        "LLM_API_KEY",
+        "LLM_MODEL",
+        "LLM_TIMEOUT_SECONDS",
         "DB_URI",
         "DB_NAME",
     ):
@@ -124,3 +129,35 @@ def test_os_environment_takes_precedence_over_dotenv(env_file, monkeypatch):
     assert gemini.timeout_seconds == 4.5
     assert mongo.uri == ""
     assert mongo.db_name == "os_db"
+
+
+def test_llm_settings_defaults_and_openai_compatible_config(env_file, monkeypatch):
+    default_llm = LLMSettings.from_environment()
+    assert default_llm.provider == "gemini"
+    assert default_llm.model == "deepseek-chat"
+    assert default_llm.timeout_seconds == 20.0
+
+    monkeypatch.setenv("LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.deepseek.com/v1/")
+    monkeypatch.setenv("LLM_API_KEY", "sk-secret")
+    monkeypatch.setenv("LLM_MODEL", "deepseek-flash")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "12.5")
+
+    configured = LLMSettings.from_environment()
+    assert configured.provider == "openai_compatible"
+    assert configured.base_url == "https://api.deepseek.com/v1"
+    assert configured.api_key == "sk-secret"
+    assert configured.model == "deepseek-flash"
+    assert configured.timeout_seconds == 12.5
+    assert configured.api_key not in repr(configured)
+
+
+def test_llm_settings_rejects_invalid_provider_and_missing_base_url(env_file, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "unknown")
+    with pytest.raises(ValueError, match="LLM_PROVIDER"):
+        LLMSettings.from_environment()
+
+    monkeypatch.setenv("LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("LLM_API_KEY", "sk-secret")
+    with pytest.raises(ValueError, match="LLM_BASE_URL"):
+        LLMSettings.from_environment()

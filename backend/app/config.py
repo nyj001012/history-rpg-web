@@ -3,11 +3,15 @@ from dataclasses import dataclass, field
 from math import isfinite
 from os import getenv
 from pathlib import Path
+from typing import Literal
 
 
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
 DEFAULT_GEMINI_TIMEOUT_SECONDS = 20.0
 DEFAULT_GEMINI_THINKING_BUDGET = 0
+DEFAULT_LLM_PROVIDER: Literal["gemini", "openai_compatible"] = "gemini"
+DEFAULT_LLM_MODEL = "deepseek-chat"
+DEFAULT_LLM_TIMEOUT_SECONDS = 20.0
 DEFAULT_ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 
 
@@ -37,6 +41,17 @@ def _load_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def _parse_positive_timeout(raw: str, env_name: str, default: float) -> float:
+    text = raw.strip()
+    try:
+        value = float(text or default)
+        if not (isfinite(value) and value > 0):
+            raise ValueError
+    except ValueError:
+        raise ValueError(f"{env_name} must be a positive finite number") from None
+    return value
+
+
 @dataclass(frozen=True)
 class GeminiSettings:
     api_key: str = field(repr=False)
@@ -47,17 +62,11 @@ class GeminiSettings:
     @classmethod
     def from_environment(cls) -> "GeminiSettings":
         file_values = _load_env_file(DEFAULT_ENV_PATH)
-        timeout = getenv(
-            "GEMINI_TIMEOUT_SECONDS", file_values.get("GEMINI_TIMEOUT_SECONDS", "")
-        ).strip()
-        try:
-            timeout_seconds = float(timeout or DEFAULT_GEMINI_TIMEOUT_SECONDS)
-            if not (isfinite(timeout_seconds) and timeout_seconds > 0):
-                raise ValueError
-        except ValueError:
-            raise ValueError(
-                "GEMINI_TIMEOUT_SECONDS must be a positive finite number"
-            ) from None
+        timeout_seconds = _parse_positive_timeout(
+            getenv("GEMINI_TIMEOUT_SECONDS", file_values.get("GEMINI_TIMEOUT_SECONDS", "")),
+            "GEMINI_TIMEOUT_SECONDS",
+            DEFAULT_GEMINI_TIMEOUT_SECONDS,
+        )
 
         raw_budget = getenv(
             "GEMINI_THINKING_BUDGET", file_values.get("GEMINI_THINKING_BUDGET", "")
@@ -82,6 +91,44 @@ class GeminiSettings:
             or DEFAULT_GEMINI_MODEL,
             timeout_seconds=timeout_seconds,
             thinking_budget=thinking_budget,
+        )
+
+
+@dataclass(frozen=True)
+class LLMSettings:
+    provider: Literal["gemini", "openai_compatible"] = DEFAULT_LLM_PROVIDER
+    base_url: str = ""
+    api_key: str = field(default="", repr=False)
+    model: str = DEFAULT_LLM_MODEL
+    timeout_seconds: float = DEFAULT_LLM_TIMEOUT_SECONDS
+
+    @classmethod
+    def from_environment(cls) -> "LLMSettings":
+        file_values = _load_env_file(DEFAULT_ENV_PATH)
+        raw_provider = (
+            getenv("LLM_PROVIDER", file_values.get("LLM_PROVIDER", "")).strip().lower()
+            or DEFAULT_LLM_PROVIDER
+        )
+        if raw_provider not in ("gemini", "openai_compatible"):
+            raise ValueError("LLM_PROVIDER must be 'gemini' or 'openai_compatible'")
+
+        timeout_seconds = _parse_positive_timeout(
+            getenv("LLM_TIMEOUT_SECONDS", file_values.get("LLM_TIMEOUT_SECONDS", "")),
+            "LLM_TIMEOUT_SECONDS",
+            DEFAULT_LLM_TIMEOUT_SECONDS,
+        )
+        base_url = getenv("LLM_BASE_URL", file_values.get("LLM_BASE_URL", "")).strip().rstrip("/")
+        api_key = getenv("LLM_API_KEY", file_values.get("LLM_API_KEY", "")).strip()
+        if raw_provider == "openai_compatible" and api_key and not base_url:
+            raise ValueError("LLM_BASE_URL is required when LLM_PROVIDER=openai_compatible")
+
+        return cls(
+            provider=raw_provider,  # type: ignore[arg-type]
+            base_url=base_url,
+            api_key=api_key,
+            model=getenv("LLM_MODEL", file_values.get("LLM_MODEL", "")).strip()
+            or DEFAULT_LLM_MODEL,
+            timeout_seconds=timeout_seconds,
         )
 
 

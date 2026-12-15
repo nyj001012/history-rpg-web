@@ -979,6 +979,7 @@
   font-family: var(--font-display);
   font-size: clamp(0.94rem, 1.35vw, 1.14rem);
   line-height: 1.95;
+  white-space: pre-line;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
