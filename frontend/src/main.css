@@ -2004,16 +2004,41 @@
   padding: 24px;
   height: auto;
   min-height: 100dvh;
+  background-image:
+    radial-gradient(ellipse at 50% 46%, #171a1fbd, #0d1015ec 88%),
+    linear-gradient(90deg, #796a4c22 1px, transparent 1px),
+    linear-gradient(#796a4c22 1px, transparent 1px);
+  background-size: cover, 30px 30px, 30px 30px;
+}
+
+@keyframes persona-rise {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .persona-sheet > :where(h1, .persona-presets, input) {
+    /* easeInQuart, t^4 sampled at 5% intervals */
+    animation: persona-rise 480ms cubic-bezier(.895, .03, .685, .22) backwards;
+    animation-timing-function: linear(
+      0, .000006, .0001, .000506, .0016, .003906, .0081, .015006, .0256, .041006,
+      .0625, .091506, .1296, .178506, .2401, .316406, .4096, .522006, .6561, .814506, 1
+    );
+  }
+
+  .persona-sheet > .persona-presets { animation-delay: 140ms; }
+  .persona-sheet > input { animation-delay: 280ms; }
 }
 
 .persona-sheet {
   width: min(100%, 43rem);
   padding-block: clamp(28px, 6vw, 64px);
-  border-block: 3px double var(--archive-ink);
+  border-block: 3px double #efe0c480;
   text-align: center;
 }
 
 .persona-sheet h1 {
+  color: var(--chat-light-paper);
   font: 700 clamp(1.4rem, 4.4vw, 2.9rem)/1.4 var(--font-display);
   letter-spacing: -.045em;
   word-break: keep-all;
@@ -2044,13 +2069,17 @@
   width: 100%;
   padding: 14px;
   border-bottom: 2px solid var(--archive-ink);
-  background: #fffaf0a8;
+  background: #fffaf0;
   font: 1.15rem/1.5 var(--font-display);
 }
 
 .persona-sheet p {
   margin-top: 12px;
-  color: var(--archive-red);
+  color: var(--chat-light-paper);
+}
+
+.persona-sheet [role="alert"] {
+  color: #ffb7a9;
 }
 
 .persona-confirm p {
