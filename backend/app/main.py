@@ -126,8 +126,6 @@ def create_app(
                         chapter_id=session.chapter.chapter_id,
                         turn=session.turn,
                         current_trust=session.current_trust,
-                        persona=session.persona,
-                        stats=session.stats,
                         scene_id=session.scene_id,
                         recent_history=tuple(session.recent_history),
                         player_input=body.player_input,

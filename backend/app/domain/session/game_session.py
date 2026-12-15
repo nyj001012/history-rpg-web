@@ -95,12 +95,6 @@ class GameSession:
             tendency=decision.tendency,
             trust_delta=trust - self.current_trust,
             current_trust=trust,
-            persona=self.persona,
-            stats=PlayerStats(
-                trust=trust,
-                wealth=max(0, min(100, self.stats.wealth + decision.wealth_delta)),
-                influence=max(0, min(100, self.stats.influence + decision.influence_delta)),
-            ),
             scene_id=decision.scene_id,
             asset_key=resolve_asset_key(
                 self.chapter.chapter_id,
@@ -111,7 +105,7 @@ class GameSession:
             choices=list(decision.choices) if ending is None else [],
         )
         self.turn = turn
-        self.stats = response.stats
+        self.stats = self.stats.model_copy(update={"trust": trust})
         self.scene_id = response.scene_id
         self.ending = ending
         self.recent_history.append(TurnRecord(turn, player_input, response))

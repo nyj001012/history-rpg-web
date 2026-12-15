@@ -76,7 +76,7 @@ def _play_log(record: TurnRecord, created_at: datetime) -> PlayLogDocument:
         scene_id=response.scene_id,
         asset_key=response.asset_key,
         choices=response.choices,
-        payload=response.model_dump(include={"current_trust", "ending", "persona", "stats"}),
+        payload={"current_trust": response.current_trust, "ending": response.ending},
         created_at=created_at,
     )
 
@@ -93,8 +93,6 @@ def _turn_record(log: PlayLogDocument) -> TurnRecord:
             tendency=log.tendency,
             trust_delta=log.trust_delta,
             current_trust=log.payload["current_trust"],
-            persona=log.payload.get("persona", []),
-            stats=_restore_stats(log.payload),
             scene_id=log.scene_id,
             asset_key=log.asset_key,
             ending=log.payload["ending"],

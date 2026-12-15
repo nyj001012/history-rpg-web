@@ -1,5 +1,4 @@
 import React, { useRef, useState } from 'react';
-import type { StartResponse, TurnResponse } from './api/gameApi';
 
 const presets = ['몰락한 귀족', '혁명군 행동대장', '눈치 빠른 빵집 주인', '시대를 잘못 탄 관광객'];
 
@@ -55,26 +54,5 @@ export function PersonaSetup({ pending, error, onStart }: SetupProps) {
         </form>
       </dialog>
     </main>
-  );
-}
-
-export function PersonaHud({ session }: { session: StartResponse | TurnResponse }) {
-  const { stats, persona } = session;
-  return (
-    <section className="persona-hud" aria-label="주인공 정보">
-      <header className="chat-panel-heading"><span>제 {session.turn} 턴</span><h2>인물 기록</h2></header>
-      <dl>
-        {persona.map(({ key, value }) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
-      </dl>
-      <div className="persona-scores">
-        {([['신뢰도', stats.trust], ['재력', stats.wealth], ['영향력', stats.influence]] as const)
-          .map(([label, value]) => (
-            <div key={label}>
-              <span>{label} <strong>{value}</strong></span>
-              <meter aria-label={label} aria-valuenow={value} min={0} max={100} value={value} />
-            </div>
-          ))}
-      </div>
-    </section>
   );
 }

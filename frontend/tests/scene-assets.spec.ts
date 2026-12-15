@@ -43,8 +43,6 @@ async function mockGame(page: Page, startingAssetKey = openingKey) {
       turn: 2,
       narrative: nextNarrative,
       current_trust: 50,
-      persona: [],
-      stats: { trust: 50, wealth: 35, influence: 35 },
       scene_id: 2,
       asset_key: nextKey,
       choices: ['골목으로 들어간다'],

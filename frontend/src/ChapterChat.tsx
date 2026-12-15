@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, useAnimationControls } from 'framer-motion';
-import { PersonaSetup, PersonaHud } from './Protagonist';
+import { PersonaSetup } from './Protagonist';
 import { GameApiError, startGame, submitTurn, type StartResponse, type TurnResponse } from './api/gameApi';
 import { GameHeader, ReportIcon, useGameTextSize } from './EndingArchive.tsx';
 
@@ -830,7 +830,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
   }
 
   return (
-    <main className={game.session ? 'chapter-chat has-persona' : 'chapter-chat'} data-game-text-size={textSize}>
+    <main className="chapter-chat" data-game-text-size={textSize}>
       <section className="chat-play" aria-labelledby="chat-heading">
         <div className="chat-header">
           <GameHeader
@@ -839,7 +839,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
             headingRef={headingRef}
             activePage="chat"
           />
-          {!usesBackend && <ChatStatus
+          <ChatStatus
             scenario={scenario}
             trust={trust}
             trustCaption={usesBackend ? '현재 신뢰도' : undefined}
@@ -847,7 +847,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
             reduceMotion={reduceMotion}
             showDashboard={showDashboard}
             onToggleDashboard={() => setShowDashboard((previous) => !previous)}
-          />}
+          />
           {game.session && <SceneBanner key={game.session.asset_key} assetKey={game.session.asset_key} sceneId={game.session.scene_id} />}
         </div>
 
@@ -938,7 +938,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
           </p>
         </form>
       </section>
-      {game.session ? <PersonaHud session={game.session} /> : <ChatDashboard open={showDashboard} scenario={scenario} />}
+      <ChatDashboard open={showDashboard} scenario={scenario} />
       <button className="chat-help" type="button" aria-label="도움말" onClick={() => setDialog('help')}>?</button>
       <dialog ref={dialogRef} className="chat-dialog" aria-labelledby="chat-dialog-heading" onClose={() => setDialog('')}>
         <h2 id="chat-dialog-heading">도움말</h2>

@@ -6,7 +6,6 @@ from typing import Protocol
 from ..domain.documents import HistoricalSourceDocument
 from ..domain.session.game_session import TurnRecord
 from ..schemas.gm import GMDecision
-from ..schemas.persona import Persona, PlayerStats
 
 
 _MAX_ATTEMPTS = 3
@@ -18,8 +17,6 @@ class GMTurnContext:
     chapter_id: str
     turn: int
     current_trust: int
-    persona: Persona
-    stats: PlayerStats
     scene_id: int
     recent_history: tuple[TurnRecord, ...]
     player_input: str

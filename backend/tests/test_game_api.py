@@ -82,8 +82,6 @@ def test_be_01_start_and_first_turn(publish_assets):
 
     assert response == {
         **result,
-        'persona': opening['persona'],
-        'stats': dict(trust=57, wealth=35, influence=35),
         'session_id': session_id,
         'chapter_id': CHAPTER,
         'turn': 2,
@@ -109,8 +107,7 @@ def test_be_02_transient_errors_fall_back_after_three_calls(error, publish_asset
     publish_assets(f'{CHAPTER}_scene_08')
     gm = FakeGemini(error(), error(), error(), decision())
     with TestClient(main.create_app(gm_transport=gm)) as client:
-        opening = start(client)
-        session_id = opening['session_id']
+        session_id = start(client)['session_id']
         action = '광장으로 들어간다'
         response = turn(client, session_id, action)
         assert len(gm.calls) == 3
@@ -119,8 +116,6 @@ def test_be_02_transient_errors_fall_back_after_three_calls(error, publish_asset
         assert gm.calls[0][1]['recent_history'] == []
         assert isinstance(response['narrative'], str) and response['narrative'].strip()
         assert response == {
-            'persona': opening['persona'],
-            'stats': dict(trust=50, wealth=35, influence=35),
             'session_id': session_id,
             'chapter_id': CHAPTER,
             'turn': 2,
@@ -207,7 +202,7 @@ def test_be_07_clamps_upper_trust_and_allows_model_ending():
 
 
 @pytest.mark.parametrize('terminal_kind', ['depletion', 'limit', 'fallback'])
-def test_b09_be_07_terminal_precedence_at_turn_limit(terminal_kind):
+def test_be_07_terminal_precedence_at_turn_limit(terminal_kind):
     steps = [decision() for _ in range(18)]
     if terminal_kind == 'depletion':
         steps[0] = decision(trust_delta=-30)
@@ -241,7 +236,7 @@ def test_b09_be_07_terminal_precedence_at_turn_limit(terminal_kind):
     assert [entry['player_input'] for entry in context['recent_history']] == [f'행동 {number}' for number in range(16, 20)]
 
 
-def test_b12_be_08_serializes_same_session_without_blocking_another():
+def test_be_08_serializes_same_session_without_blocking_another():
     first_entered = Event()
     release_first = Event()
     duplicate_submitted = Event()
@@ -254,7 +249,7 @@ def test_b12_be_08_serializes_same_session_without_blocking_another():
         if len(contexts) == 1:
             first_entered.set()
             assert await asyncio.to_thread(release_first.wait, 10)
-        return json.dumps(decision(trust_delta=4, wealth_delta=3, influence_delta=-2))
+        return json.dumps(decision(trust_delta=4))
 
     def duplicate_request(client, session_id):
         duplicate_submitted.set()
@@ -284,8 +279,3 @@ def test_b12_be_08_serializes_same_session_without_blocking_another():
     assert contexts[1]['recent_history'] == []
     assert contexts[2]['turn'] == 2
     assert [record['player_input'] for record in contexts[2]['recent_history']] == [action]
-    assert [item['stats'] for item in (first_response, duplicate_response, other_response)] == [
-        dict(trust=54, wealth=38, influence=33),
-        dict(trust=58, wealth=41, influence=31),
-        dict(trust=54, wealth=38, influence=33),
-    ]

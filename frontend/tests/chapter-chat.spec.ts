@@ -21,7 +21,6 @@ const nextTurn = {
   turn: 2,
   narrative: '대표가 당신의 제안에 고개를 끄덕입니다.',
   current_trust: 58,
-  stats: { trust: 58, wealth: 40, influence: 35 },
   scene_id: 2,
   asset_key: 'ch1_revolution_scene_02',
   choices: ['대표와 함께 협상한다'],
@@ -220,33 +219,4 @@ test('F01 F02 설정을 확인하고 실패하면 초안을 유지한 채 다시
   await confirmPersona(page);
   await expect(actionInput(page)).toBeEditable();
   expect(requests).toEqual(Array(2).fill({ chapter_id: chapterId, persona_input: text }));
-});
-
-test('F01 F03 무작위 인물의 속성은 텍스트로 표시하고 성공한 턴만 HUD에 반영한다', async ({ page }) => {
-  const persona = [{ key: '$직업', value: '<b>인쇄공</b>' }, { key: '숨긴.빚', value: '12리브르' }];
-  await page.route('**/api/game/start', (route) => {
-    expect(route.request().postDataJSON()).toEqual({ chapter_id: chapterId, persona_input: null });
-    return route.fulfill({ json: { ...opening, persona } });
-  });
-  let failed = false;
-  await page.route('**/api/game/turn', (route) => {
-    if (failed) return route.fulfill({ json: { ...nextTurn, persona } });
-    failed = true;
-    return route.abort();
-  });
-  await page.goto(chapterPath);
-  const input = page.getByRole('textbox');
-  await input.fill('   ');
-  await input.press('Enter');
-  await expect(page.getByRole('dialog')).toContainText('역사의 한 장면에서, 운명이 정해 준 인물로 살아갑니다.');
-  await page.getByText('맞습니다.', { exact: true }).click();
-  const hud = page.getByRole('region', { name: '주인공 정보' });
-  await expect(hud).toContainText(/\$직업.*<b>인쇄공<\/b>.*숨긴\.빚.*12리브르/s);
-  await page.getByRole('button', { name: opening.choices[0] }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
-  await expect(hud).toContainText(/재력\s*35/);
-  await retry(page).click();
-  await expect(hud).toContainText(/재력\s*40/);
-  await expect(hud).toContainText(/영향력\s*35/);
-  await expect(trust(page)).toHaveAttribute('aria-valuenow', '58');
 });
