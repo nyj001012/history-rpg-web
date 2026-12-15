@@ -96,7 +96,7 @@ def test_b02_invalid(fields, status, monkeypatch):
 def test_b04_b05_b06_fallback(error, monkeypatch, caplog):
     monkeypatch.setattr(logging.getLogger("app"), "handlers", [caplog.handler])
     with TestClient(main.create_app()) as client:
-        expected = start(client)
+        expected = client.post(START, json=dict(chapter_id=CHAPTER, persona_input="private_input")).json()
     assert expected["persona"] and expected["stats"] == stats(50, 35, 35)
     opening = FakeGemini(error)
     if error == "broken":
@@ -108,6 +108,7 @@ def test_b04_b05_b06_fallback(error, monkeypatch, caplog):
         assert response.status_code == 200
         body = response.json()
         assert body == dict(expected, session_id=body["session_id"])
+        assert body["persona"] == [dict(key="설정", value="private_input")]
         create.assert_called_once()
     if error == "broken":
         opening.assert_awaited_once()
@@ -326,3 +327,10 @@ def test_b03_b05_sdk_schema_and_no_key(monkeypatch):
         schema = schema.model_json_schema()
     assert set(schema["properties"]) == set(candidate())
     assert body["persona"] == candidate()["persona"]
+
+def test_no_key_preserves_explicit_persona_without_inventing_a_job():
+    text = "하루 벌어 하루 먹고 사는 파리의 하층 노동자"
+    with TestClient(main.create_app()) as client:
+        response = client.post(START, json=dict(chapter_id=CHAPTER, persona_input=text))
+        assert response.status_code == 200
+        assert response.json()["persona"] == [dict(key="설정", value=text)]
