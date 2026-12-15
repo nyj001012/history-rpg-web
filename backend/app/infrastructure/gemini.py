@@ -86,9 +86,18 @@ def _gemini_response_schema(model: type[Opening] | type[GMDecision]) -> dict[str
 
 
 def create_gemini_transport(
-    client: genai.Client, model: str, *, opening: bool = False
+    client: genai.Client,
+    model: str,
+    *,
+    opening: bool = False,
+    thinking_budget: int | None = None,
 ) -> GMTransport:
     response_schema = _gemini_response_schema(Opening if opening else GMDecision)
+    thinking_config = (
+        types.ThinkingConfig(thinking_budget=thinking_budget)
+        if thinking_budget is not None
+        else None
+    )
 
     async def generate(system_instruction: str, context_json: str) -> str:
         response = await client.aio.models.generate_content(
@@ -99,6 +108,7 @@ def create_gemini_transport(
                 response_mime_type="application/json",
                 response_json_schema=response_schema,
                 max_output_tokens=2048,
+                thinking_config=thinking_config,
             ),
         )
         return response.text or ""
