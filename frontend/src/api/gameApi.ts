@@ -3,6 +3,19 @@ export type TurnRequest = { session_id: string; player_input: string };
 
 type SceneId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
+type Persona = { key: string; value: string }[];
+type PlayerStats = { trust: number; wealth: number; influence: number };
+type Tendency = 'moderate' | 'radical' | 'madness';
+
+export type PlayerStatusReport = {
+  persona: Persona;
+  stats: PlayerStats;
+  latest_tendency: Tendency | null;
+  madness_score: number | null;
+  player_type: '온건형' | '급진형' | '광기형' | null;
+  npc_reaction: string | null;
+};
+
 type GameResponse = {
   session_id: string;
   chapter_id: string;
@@ -11,15 +24,16 @@ type GameResponse = {
   asset_key: string;
   choices: string[];
   current_trust: number;
-  persona: { key: string; value: string }[];
-  stats: { trust: number; wealth: number; influence: number };
+  persona: Persona;
+  stats: PlayerStats;
+  report: PlayerStatusReport;
 };
 
 export type StartResponse = GameResponse & { turn: 1 };
 
 export type TurnResponse = GameResponse & {
   turn: number;
-  tendency: 'moderate' | 'radical' | 'madness';
+  tendency: Tendency;
   trust_delta: number;
   ending: string | null;
 };

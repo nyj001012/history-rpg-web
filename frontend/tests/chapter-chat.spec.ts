@@ -88,6 +88,7 @@ test('세션을 시작해 선택지와 자유 입력으로 진행하고 엔딩�
     await choice.click();
     await expect(log.getByText(opening.choices[0], { exact: true })).toHaveCount(1);
     await expect(otherChoice).toBeDisabled();
+    await expect(page.locator('#chat-dashboard')).toContainText('1턴');
     await expect(actionInput(page)).not.toBeEditable();
     await expect(send(page)).toBeDisabled();
     await actionInput(page).press('Enter');
@@ -106,6 +107,7 @@ test('세션을 시작해 선택지와 자유 입력으로 진행하고 엔딩�
   await send(page).click();
   await expect(log.getByText(ending.narrative, { exact: true })).toBeVisible();
   const endingCard = page.getByRole('region', { name: '엔딩', exact: true });
+  await expect(page.locator('#chat-dashboard')).toContainText('3턴');
   await expect(endingCard.getByText(ending.ending, { exact: true })).toBeVisible();
   await expect(endingCard.getByText('최종 신뢰도 58, 3턴', { exact: true })).toBeVisible();
   await expect(actionInput(page)).toBeDisabled();
@@ -119,6 +121,8 @@ test('세션을 시작해 선택지와 자유 입력으로 진행하고 엔딩�
   await endingCard.getByRole('button', { name: '처음부터 다시 시작' }).click();
   await confirmPersona(page);
   await expect(log.getByText(restart.narrative, { exact: true })).toBeVisible();
+  await expect(page.locator('#chat-dashboard')).toContainText('광기 점수 미정');
+  await expect(page.locator('#chat-dashboard blockquote')).toBeEmpty();
   expect(starts).toHaveLength(2);
   await expect(trust(page)).toHaveAttribute('aria-valuenow', '50');
   await expect(actionInput(page)).toBeEditable();
@@ -142,6 +146,7 @@ test('시작 API의 503 오류를 표시하고 다시 시도한다', async ({ pa
   await confirmPersona(page);
   await expect(page.getByRole('alert')).toContainText(detail);
   await expect(actionInput(page)).toHaveCount(0);
+  await expect(page.locator('#chat-dashboard')).toHaveCount(0);
   expect(attempts).toBe(1);
 
   await confirmPersona(page);
@@ -153,6 +158,8 @@ test('시작 API의 503 오류를 표시하고 다시 시도한다', async ({ pa
 
 test('턴의 연결 실패 후 같은 행동을 로그에 한 번만 남기고 재시도한다', async ({ page }) => {
   const action = '군중과 함께 기다린다';
+  let finishRetry = () => {};
+  const retryPending = new Promise<void>(resolve => { finishRetry = resolve; });
   const attempts: unknown[] = [];
   await page.route('**/api/game/start', (route) => route.fulfill({ json: opening }));
   await page.route('**/api/game/turn', async (route) => {
@@ -160,7 +167,8 @@ test('턴의 연결 실패 후 같은 행동을 로그에 한 번만 남기고 �
     if (attempts.length === 1) {
       await route.abort('internetdisconnected');
     } else {
-      await route.fulfill({ json: nextTurn });
+      await retryPending;
+      await route.fulfill({ json: { ...nextTurn, turn: 3 } });
     }
   });
 
@@ -176,7 +184,16 @@ test('턴의 연결 실패 후 같은 행동을 로그에 한 번만 남기고 �
   expect(attempts).toHaveLength(1);
 
   await retry(page).click();
+  try {
+    await expect.poll(() => attempts.length).toBe(2);
+    await expect(page.locator('#chat-dashboard')).toContainText('1턴');
+    await expect(trust(page)).toHaveAttribute('aria-valuenow', '50');
+  } finally {
+    finishRetry();
+  }
   await expect(page.getByText(nextTurn.narrative, { exact: true })).toBeVisible();
+  await expect(page.locator('#chat-dashboard')).toContainText('3턴');
+  await expect(actionInput(page)).toBeEditable();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(loggedAction).toHaveCount(1);
   await expect(trust(page)).toHaveAttribute('aria-valuenow', '58');
@@ -234,11 +251,11 @@ test('F01 F03 무작위 인물의 속성은 텍스트로 표시하고 성공한 
   const persona = [{ key: '$직업', value: '<b>인쇄공</b>' }, { key: '숨긴.빚', value: '12리브르' }];
   await page.route('**/api/game/start', (route) => {
     expect(route.request().postDataJSON()).toEqual({ chapter_id: chapterId, persona_input: null });
-    return route.fulfill({ json: { ...opening, persona } });
+    return route.fulfill({ json: { ...opening, persona, report: { ...opening.report, persona } } });
   });
   let failed = false;
   await page.route('**/api/game/turn', (route) => {
-    if (failed) return route.fulfill({ json: { ...nextTurn, persona } });
+    if (failed) return route.fulfill({ json: { ...nextTurn, persona, report: { ...nextTurn.report, persona } } });
     failed = true;
     return route.abort();
   });
@@ -248,7 +265,7 @@ test('F01 F03 무작위 인물의 속성은 텍스트로 표시하고 성공한 
   await input.press('Enter');
   await expect(page.getByRole('dialog')).toContainText('역사의 한 장면에서, 운명이 정해 준 인물로 살아갑니다.');
   await page.getByText('맞습니다.', { exact: true }).click();
-  const hud = page.getByRole('region', { name: '주인공 정보' });
+  const hud = page.locator('#chat-dashboard');
   await expect(hud).toContainText(/\$직업.*<b>인쇄공<\/b>.*숨긴\.빚.*12리브르/s);
   await page.getByRole('button', { name: opening.choices[0] }).click();
   await expect(page.getByRole('alert')).toBeVisible();
@@ -257,4 +274,108 @@ test('F01 F03 무작위 인물의 속성은 텍스트로 표시하고 성공한 
   await expect(hud).toContainText(/재력\s*40/);
   await expect(hud).toContainText(/영향력\s*35/);
   await expect(trust(page)).toHaveAttribute('aria-valuenow', '58');
+});
+
+test.describe('상태 보고서', () => {
+  test.use({ hasTouch: true });
+  for (const mobile of [false, true]) {
+    test(`FE-01~09,12~14 실세션 상태 보고서 (${mobile ? '모바일' : '데스크톱'})`, async ({ page }) => {
+      const resize = (small: boolean) => page.setViewportSize({ width: small ? 390 : 1280, height: 800 });
+      await resize(mobile);
+      const persona = [{ key: '가'.repeat(70), value: '길다'.repeat(150) + '끝' }];
+      const stats = { trust: 50, wealth: 0, influence: 100 };
+      const initial = { ...opening.report, stats, persona };
+      const sequence = [
+        [null, null, null, null],
+        ['moderate', 0, '온건형', '<b>환호</b>'],
+        ['radical', 33, '온건형', null],
+        [null, 33, '온건형', null],
+        ['madness', 50, '급진형', '침묵'],
+        ['madness', 100, '광기형', '경악'],
+      ] as const;
+      let starts = 0, turns = 0;
+      await page.route('**/api/game/start', route => {
+        starts++;
+        return route.fulfill({ json: { ...opening, persona, stats, report: initial } });
+      });
+      await page.route('**/api/game/turn', route => {
+        const [latest_tendency, madness_score, player_type, npc_reaction] = sequence[turns++];
+        const stats = { trust: 100, wealth: 50, influence: 0 };
+        const report = { persona: [], stats, latest_tendency, madness_score, player_type, npc_reaction };
+        return route.fulfill({ json: { ...nextTurn, stats, current_trust: 100, report,
+          tendency: latest_tendency ?? 'moderate', turn: turns + 1 } });
+      });
+      await page.goto(chapterPath);
+      await confirmPersona(page);
+      const panel = page.locator('#chat-dashboard');
+      const toggle = page.getByRole('button', { name: /보고서/ });
+      await expect(panel).toHaveCount(1);
+      if (mobile) {
+        await expect(toggle).toHaveAttribute('aria-controls', 'chat-dashboard');
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await expect(panel).toBeHidden();
+        await expect(page.getByRole('complementary', { name: /광기판독기/ })).toHaveCount(0);
+        await toggle.tap();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      }
+      await expect(panel).toBeVisible();
+      await expect(panel.locator('.chat-portrait')).toBeVisible();
+      await expect(panel).not.toContainText(/1789-07|바게트|기념품/);
+      await expect(panel.locator('dd')).toHaveText(persona[0].value);
+      await panel.locator('dd').scrollIntoViewIfNeeded();
+      expect(await panel.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+      const checkStats = async (values: number[]) => {
+        for (const [i, name] of ['신뢰도', '재력', '영향력'].entries()) {
+          await expect(panel.getByRole('meter', { name, exact: true })).toHaveJSProperty('value', values[i]);
+          await expect(panel).toContainText(new RegExp(name + '\\s*' + values[i]));
+        }
+      };
+      await checkStats([50, 0, 100]);
+      await expect(panel).toContainText('광기 점수 미정');
+      await expect(panel.locator('blockquote')).toBeEmpty();
+      const names = { moderate: '온건', radical: '급진', madness: '광기' };
+      for (const [index, [latest, score, kind, reaction]] of sequence.entries()) {
+        if (mobile) await toggle.press('Enter');
+        await actionInput(page).fill('상황을 살핀다');
+        await send(page).click();
+        await expect(actionInput(page)).toBeEditable();
+        if (mobile) await toggle.click();
+        await expect(panel).toContainText(`${index + 2}턴`);
+        await expect(panel).toContainText('이번 판정 ' + (latest ? names[latest] : '미정'));
+        await expect(panel).toContainText('광기 점수 ' + (score === null ? '미정' : score + '점'));
+        await expect(panel).toContainText('유형 ' + (kind ?? '미정'));
+        await expect(panel.locator('blockquote')).toHaveText(reaction ?? '');
+        await expect(panel.locator('blockquote b, dd')).toHaveCount(0);
+        const marker = panel.locator('.chat-detector-track > span');
+        if (score === null) await expect(marker).toHaveCount(0);
+        else expect(await marker.evaluate(el => el.style.left)).toBe(score + '%');
+        await checkStats([100, 50, 0]);
+      }
+      await resize(!mobile);
+      await resize(mobile);
+      await expect(panel).toContainText('7턴');
+      expect([starts, turns]).toEqual([1, sequence.length]);
+    });
+  }
+});
+
+test('FE-11 다른 회차와 중복 턴 응답은 반영하지 않는다', async ({ page }) => {
+  await page.route('**/api/game/start', route => route.fulfill({ json: opening }));
+  const replies = [{ ...nextTurn, session_id: 'old' }, { ...nextTurn, turn: 1 }, nextTurn];
+  await page.route('**/api/game/turn', route => route.fulfill({ json: replies.shift() }));
+  await page.goto(chapterPath);
+  await confirmPersona(page);
+  await actionInput(page).fill('대화');
+  await send(page).click();
+  for (let i = 0; i < 2; i++) {
+    await expect(retry(page)).toBeVisible();
+    await expect(page.locator('#chat-dashboard')).toContainText('1턴');
+    await retry(page).click();
+  }
+  await expect(page.locator('#chat-dashboard')).toContainText('2턴');
+});
+
+test('FE-14 모의 챕터는 기존 보고서를 유지한다', async ({ page }) => {
+  await page.goto('/#play/last-night-of-joseon');
+  await expect(page.locator('#chat-dashboard')).toContainText('상태 보고서 1897-10');
 });

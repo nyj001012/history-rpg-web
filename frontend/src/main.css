@@ -2069,51 +2069,66 @@
   gap: 8px;
 }
 
-.persona-hud {
-  padding: 32px 22px;
-  border-left: 1px solid var(--chat-line);
-  background: #9c7c5034;
-  overflow: auto;
-  min-width: 0;
+.has-persona .chat-detector-track {
+  position: relative;
+  background: linear-gradient(to right, var(--chat-line), var(--chat-vivid-red));
 }
 
-.persona-hud dl {
-  margin: 18px 0;
-  max-height: 54dvh;
-  overflow: auto;
+.chat-detector-track > span {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(45deg);
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--archive-paper);
+  background: var(--chat-line);
+  outline: 1px solid var(--chat-line);
 }
 
-.persona-hud dl div {
+.report-verdict {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding-block: 8px;
-  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: .75rem;
 }
 
-.persona-hud dt {
-  flex: none;
-  max-width: 40%;
+.report-verdict strong,
+.report-persona dt {
   color: var(--archive-red);
   font-weight: 700;
 }
 
-.persona-hud dd { font-family: var(--font-display); }
-.persona-scores { display: grid; gap: 12px; }
-.persona-scores span { display: flex; justify-content: space-between; }
-.persona-scores strong { font-variant-numeric: tabular-nums; }
-.persona-scores meter { display: block; width: 100%; height: 12px; }
-.persona-scores meter::-webkit-meter-optimum-value { background: var(--archive-red); }
+.report-persona > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  padding-block: 10px;
+  border-bottom: 1px solid #19232a35;
+  font-size: .85rem;
+  line-height: 1.55;
+}
+
+.report-persona dd { font-family: var(--font-display); }
+.report-persona, .chat-detector-copy blockquote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 @media (max-width: 767px) {
-  .chapter-chat.has-persona {
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 0;
+  .report-toggle {
+    grid-auto-flow: column;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 42px;
+    font-size: .85rem;
+    color: var(--archive-red);
+    font-weight: 700;
+    border-bottom: 1px solid var(--chat-line);
   }
-  .persona-hud { grid-row: 1; padding: 8px 12px; border: 0; border-bottom: 1px solid; font-size: .8rem; }
-  .persona-hud header { display: none; }
-  .persona-hud dl { display: flex; flex-wrap: wrap; gap: 0 14px; max-height: 10dvh; margin: 0; }
-  .persona-hud dl div { padding-block: 2px; gap: 5px; }
-  .persona-scores { grid-template-columns: repeat(3, 1fr); }
+
+  .has-persona .chat-dashboard { width: calc(100% - var(--game-bookmark-rail)); }
   .has-persona .chat-scene { width: min(85%, 29dvh); }
 }
