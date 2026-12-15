@@ -130,3 +130,38 @@ def test_create_openai_compatible_client_sets_base_url_and_bearer():
         assert client.headers["Authorization"] == "Bearer gsk-test"
     finally:
         asyncio.run(client.aclose())
+
+
+def test_openai_compatible_uses_max_completion_tokens_for_reasoning_models():
+    captured_body: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_body.update(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"narrative":"군중이 모입니다.","tendency":"moderate","trust_delta":0,"scene_id":1,"ending":null,"choices":[]}'
+                        }
+                    }
+                ]
+            },
+        )
+
+    async def run():
+        async with httpx.AsyncClient(
+            base_url="https://api.openai.com/v1",
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            transport = create_openai_compatible_transport(client, "gpt-5.4-mini")
+            provider = OpenAICompatibleProvider(transport, 10.0)
+            return await provider.make_decision(_sample_context())
+
+    decision = asyncio.run(run())
+
+    assert decision.narrative == "군중이 모입니다."
+    assert "max_tokens" not in captured_body
+    assert captured_body["max_completion_tokens"] == 4096
+    assert captured_body["reasoning_effort"] == "low"

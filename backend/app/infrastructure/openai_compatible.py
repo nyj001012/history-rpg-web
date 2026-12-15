@@ -82,6 +82,11 @@ def create_openai_compatible_client(settings: LLMSettings) -> httpx.AsyncClient:
     )
 
 
+def _is_reasoning_model(model: str) -> bool:
+    normalized = model.strip().lower()
+    return normalized.startswith(("gpt-5", "o1", "o3", "o4"))
+
+
 def create_openai_compatible_transport(
     client: httpx.AsyncClient,
     model: str,
@@ -90,6 +95,11 @@ def create_openai_compatible_transport(
 ) -> GMTransport:
     schema_model = Opening if opening else GMDecision
     schema_json = json.dumps(schema_model.model_json_schema(), ensure_ascii=False)
+    token_options: dict[str, object] = (
+        {"max_completion_tokens": 4096, "reasoning_effort": "low"}
+        if _is_reasoning_model(model)
+        else {"max_tokens": 2048}
+    )
 
     async def generate(system_instruction: str, context_json: str) -> str:
         system_prompt = (
@@ -105,7 +115,7 @@ def create_openai_compatible_transport(
                     {"role": "user", "content": context_json},
                 ],
                 "response_format": {"type": "json_object"},
-                "max_tokens": 2048,
+                **token_options,
             },
         )
         response.raise_for_status()
