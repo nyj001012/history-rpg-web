@@ -21,10 +21,13 @@ from ..domain.documents import (
     PlayLogDocument,
     PlaythroughDocument,
 )
+from ..domain.documents.scene_images import PlaythroughSceneImagesDocument
 from ..domain.session.exceptions import SessionNotFound
 from ..domain.session.game_session import GameSession, ReportRecord, TurnRecord
+from ..domain.session.scene_images import Playthrough, freeze_appearance
 from ..schemas.persona import Opening, Persona, PlayerStats
 from ..schemas.responses import RecordedStart, RecordedTurn, StartResponse, TurnResponse
+from .scene_image_store import make_scene_update
 
 
 # Stores on the same event loop share locks without retaining idle session IDs.
@@ -57,7 +60,9 @@ def _session_state(session: GameSession) -> dict[str, Any]:
         "turn": session.turn,
         "persona": [item.model_dump() for item in session.persona],
         "stats": session.stats.model_dump(),
-        **({"opening": session.first_scene.model_dump(exclude={"persona"})}
+        **({"opening": session.first_scene.model_dump(
+               exclude={"persona", "scene_entry_turn", "scene_image"},
+           )}
            if session.first_scene is not None else {}),
         "current_trust": session.current_trust,
         "scene_id": session.scene_id,
@@ -109,18 +114,34 @@ def _turn_record(log: PlayLogDocument) -> TurnRecord:
 
 class MongoSessionStore:
     def __init__(
-        self, database: AsyncDatabase, chapters: Mapping[str, ChapterConfig] = CHAPTERS
+        self, database: AsyncDatabase, chapters: Mapping[str, ChapterConfig] = CHAPTERS,
+        *, scene_images_enabled: bool = False,
     ) -> None:
         self._chapters = chapters
         self._playthroughs = database[COLLECTION_PLAYTHROUGHS]
         self._play_logs = database[COLLECTION_PLAY_LOGS]
         self._clear_endings = database[COLLECTION_CLEAR_ENDINGS]
+        self._scene_images_enabled = scene_images_enabled
 
     async def create(
         self, chapter: ChapterConfig, opening: Opening | None = None, user_id: str = "anonymous"
     ) -> GameSession:
         session = GameSession(token_urlsafe(32), chapter, opening)
         now = datetime.now(UTC)
+        image_state = None
+        if user_id != "anonymous":
+            appearance = freeze_appearance(session)
+            opening_response = session.opening_response()
+            job = Playthrough.confirm_scene(
+                session, 1, session.scene_id, opening_response.narrative,
+                appearance, self._scene_images_enabled,
+            )
+            image_state = PlaythroughSceneImagesDocument(
+                appearance=appearance,
+                current_entry_turn=1,
+                next_work_at=now if job.status == "queued" else None,
+                jobs={"1": job},
+            )
         playthrough = PlaythroughDocument(
             playthrough_id=session.session_id,
             user_id=user_id,
@@ -129,15 +150,20 @@ class MongoSessionStore:
             started_at=now,
             updated_at=now,
             state=_session_state(session),
+            scene_images=image_state,
         )
         await self._playthroughs.insert_one(playthrough.model_dump())
         return session
 
     @asynccontextmanager
-    async def locked(self, session_id: str) -> AsyncIterator[GameSession]:
+    async def locked(
+        self, session_id: str, *, owner_id: str | None = None, enforce_owner: bool = False
+    ) -> AsyncIterator[GameSession]:
         async with _session_lock(session_id):
             row = await self._playthroughs.find_one({"playthrough_id": session_id})
-            if row is None:
+            if row is None or (
+                enforce_owner and row["user_id"] != "anonymous" and row["user_id"] != owner_id
+            ):
                 raise SessionNotFound
             playthrough = PlaythroughDocument.model_validate(row)
             session = await self._restore(playthrough)
@@ -152,7 +178,7 @@ class MongoSessionStore:
                 ]
                 if len(records) != session.turn - previous_turn:
                     raise ValueError("The session no longer holds every new turn record")
-                await self._save_turns(session, previous_turn, records)
+                await self._save_turns(session, previous_turn, records, playthrough)
 
     async def _restore(self, playthrough: PlaythroughDocument) -> GameSession:
         session = GameSession(
@@ -170,6 +196,8 @@ class MongoSessionStore:
                 **first_scene, "persona": session.persona
             })
         session.scene_id = playthrough.state["scene_id"]
+        if playthrough.scene_images is not None:
+            session.scene_entry_turn = playthrough.scene_images.current_entry_turn
         session.ending = playthrough.state["ending"]
         logs = await (
             self._play_logs.find(
@@ -195,7 +223,8 @@ class MongoSessionStore:
         return session
 
     async def _save_turns(
-        self, session: GameSession, previous_turn: int, records: Sequence[TurnRecord]
+        self, session: GameSession, previous_turn: int, records: Sequence[TurnRecord],
+        playthrough: PlaythroughDocument,
     ) -> None:
         now = datetime.now(UTC)
         state = _session_state(session)
@@ -203,8 +232,27 @@ class MongoSessionStore:
             {"_id": ObjectId(), **_play_log(record, now).model_dump()}
             for record in records
         ]
-        ending = self._ending_document(session, now)
         changes: dict[str, Any] = {"state": state, "updated_at": now}
+        image_state = playthrough.scene_images
+        entry = None
+        new_jobs = False
+        if image_state is not None:
+            entry = image_state.current_entry_turn
+            last_scene = playthrough.state["scene_id"]
+            for record in records:
+                scene = record.response.scene_id
+                if scene != last_scene:
+                    entry = record.turn
+                    job = Playthrough.confirm_scene(
+                        session, entry, scene, record.response.narrative,
+                        image_state.appearance, self._scene_images_enabled,
+                    )
+                    changes[f"scene_images.jobs.{entry}"] = job.model_dump()
+                    new_jobs = True
+                last_scene = scene
+            changes["scene_images.current_entry_turn"] = entry
+        owner = playthrough.user_id if playthrough.user_id != "anonymous" else None
+        ending = self._ending_document(session, now, owner, entry)
         if ending is not None:
             changes.update(status="completed", finished_at=now)
 
@@ -220,7 +268,7 @@ class MongoSessionStore:
             state_write_uncertain = True
             result = await self._playthroughs.update_one(
                 {"playthrough_id": session.session_id, "state.turn": previous_turn},
-                {"$set": changes},
+                make_scene_update(changes, now) if new_jobs else {"$set": changes},
             )
             state_write_uncertain = False
             if result.matched_count != 1:
@@ -249,7 +297,8 @@ class MongoSessionStore:
 
     @staticmethod
     def _ending_document(
-        session: GameSession, cleared_at: datetime
+        session: GameSession, cleared_at: datetime,
+        user_id: str | None = None, entry_turn: int | None = None,
     ) -> dict[str, Any] | None:
         if session.ending is None:
             return None
@@ -262,6 +311,8 @@ class MongoSessionStore:
             final_stats=_session_state(session),
             real_history_diff="",
             cleared_at=cleared_at,
+            user_id=user_id,
+            ending_scene_entry_turn=entry_turn,
         )
         return {"_id": ObjectId(), **document.model_dump()}
 

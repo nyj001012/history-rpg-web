@@ -145,3 +145,28 @@ class MongoSettings:
             uri=getenv("DB_URI", file_values.get("DB_URI", "")).strip(),
             db_name=getenv("DB_NAME", file_values.get("DB_NAME", "")).strip() or cls.db_name,
         )
+
+
+@dataclass(frozen=True)
+class SceneImageSettings:
+    model: str = "gemini-3.1-flash-image"
+    timeout_seconds: float = 60.0
+    request_limit: int = 3
+
+    @classmethod
+    def from_environment(cls) -> "SceneImageSettings":
+        values = _load_env_file(DEFAULT_ENV_PATH)
+        model = getenv("SCENE_IMAGE_MODEL", values.get("SCENE_IMAGE_MODEL", "")).strip()
+        timeout = _parse_positive_timeout(
+            getenv("SCENE_IMAGE_TIMEOUT_SECONDS", values.get("SCENE_IMAGE_TIMEOUT_SECONDS", "")),
+            "SCENE_IMAGE_TIMEOUT_SECONDS",
+            60.0,
+        )
+        raw_limit = getenv("SCENE_IMAGE_REQUEST_LIMIT", values.get("SCENE_IMAGE_REQUEST_LIMIT", "")).strip()
+        try:
+            limit = int(raw_limit or "3")
+            if limit < 0:
+                raise ValueError
+        except ValueError:
+            raise ValueError("SCENE_IMAGE_REQUEST_LIMIT must be a non-negative integer") from None
+        return cls(model=model or cls.model, timeout_seconds=timeout, request_limit=limit)

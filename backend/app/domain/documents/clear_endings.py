@@ -3,6 +3,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from .scene_images import SceneEntryTurn
+
 
 class ClearEndingDocument(BaseModel):
     playthrough_id: str
@@ -12,3 +14,5 @@ class ClearEndingDocument(BaseModel):
     final_stats: dict[str, Any] = Field(default_factory=dict)
     real_history_diff: str
     cleared_at: datetime
+    user_id: str | None = None
+    ending_scene_entry_turn: SceneEntryTurn | None = None

@@ -3,6 +3,8 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
+from .scene_images import PlaythroughSceneImagesDocument
+
 
 class PlaythroughDocument(BaseModel):
     playthrough_id: str
@@ -14,6 +16,7 @@ class PlaythroughDocument(BaseModel):
     finished_at: datetime | None = None
     state: dict[str, Any] = Field(default_factory=dict)
     summarized_memory: str | None = None
+    scene_images: PlaythroughSceneImagesDocument | None = None
 
     @model_validator(mode="after")
     def validate_finished_at(self) -> Self:

@@ -11,7 +11,7 @@ from app.infrastructure.session_store import SessionStore
 
 
 def test_lifespan_uses_in_memory_store_without_db_uri(monkeypatch):
-    monkeypatch.delenv("DB_URI", raising=False)
+    monkeypatch.setenv("DB_URI", "")
     create_client = Mock()
     monkeypatch.setattr(main, "create_mongo_client", create_client)
     app = main.create_app()
@@ -28,6 +28,7 @@ def mongo_startup(monkeypatch):
     monkeypatch.setenv("DB_URI", settings.uri)
     monkeypatch.setenv("DB_NAME", settings.db_name)
     database = MagicMock()
+    database.__getitem__.side_effect = lambda name: getattr(database, name)
     mongo_client = Mock(get_database=Mock(return_value=database), close=AsyncMock())
     create_client = Mock(return_value=mongo_client)
     ensure_indexes = AsyncMock()
@@ -40,6 +41,8 @@ def test_lifespan_uses_mongo_store_and_closes_client(mongo_startup):
     settings, database, mongo_client, create_client, ensure_indexes = mongo_startup
     insert = AsyncMock()
     database[COLLECTION_PLAYTHROUGHS].insert_one = insert
+    database[COLLECTION_PLAYTHROUGHS].find_one = AsyncMock(return_value=None)
+    database["users"].insert_one = AsyncMock()
     app = main.create_app()
 
     with TestClient(app) as client:

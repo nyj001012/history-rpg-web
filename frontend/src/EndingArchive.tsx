@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode, Ref } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { create } from 'zustand';
+import { SceneImageCard } from './SceneImageCard';
+import type { SceneImageStatus } from './api/gameApi';
 
 export const endingArchiveHref = '#endings';
 const chapterSelectionHref = '#chapters';
@@ -177,24 +179,17 @@ export function GameHeader({
   );
 }
 
-type Ending = {
-  id: string;
-  chapterId: string;
-  title: string;
-  description: string;
-  reachedOn: string;
-  stats: { influence: number; ideology: number; tactics: number };
-};
-
-const endings: readonly Ending[] = [
-  { id: 'french-guillotine', chapterId: 'french-revolution', title: '단두대의 이슬', description: '광장의 함성이 멎었다. 마차가 지나간 자리에는 당신이 흘린 모자 하나만 남았다.', reachedOn: '2025-05-10', stats: { influence: 80, ideology: 10, tactics: 100 } },
-  { id: 'french-earbuds', chapterId: 'french-revolution', title: '에어팟을 낀 마리 앙투아네트', description: '왕비는 이어폰 한쪽을 빼고 창밖을 바라봤다. 광장이 이렇게 조용한 줄은 처음 알았다고 말했다.', reachedOn: '2025-05-12', stats: { influence: 65, ideology: 42, tactics: 24 } },
-  { id: 'joseon-seal', chapterId: 'last-night-of-joseon', title: '새벽에 찍힌 국새', description: '경운궁의 등불이 꺼질 무렵, 아직 마르지 않은 붉은 인장이 새 국호 아래 남았다.', reachedOn: '2025-05-11', stats: { influence: 72, ideology: 56, tactics: 38 } },
-];
-
-const recentEndings = [...endings].sort((a, b) => b.reachedOn.localeCompare(a.reachedOn));
-
 export function EndingArchiveLayout({ chapters }: { chapters: readonly { id: string; title: string }[] }) {
+  const [records, setRecords] = useState<{ session_id: string; chapter_id: string; ending_title: string; real_history_diff: string | null; scene_image: SceneImageStatus | null }[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/game/endings', { signal: controller.signal }).then((response) => {
+      if (!response.ok) throw new Error('Failed to load endings');
+      return response.json();
+    }).then((data) => setRecords(data.items)).catch(() => { if (!controller.signal.aborted) setLoadError(true); });
+    return () => controller.abort();
+  }, []);
   const [filter, setFilter] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const latestRecordRef = useRef<HTMLElement>(null);
@@ -202,8 +197,9 @@ export function EndingArchiveLayout({ chapters }: { chapters: readonly { id: str
   const reduceMotion = useReducedMotion();
   const motionScale = useGameMotionScale();
   const textSize = useGameTextSize();
-  const latest: Ending | undefined = recentEndings[0];
-  const visibleEndings = recentEndings.filter((ending) => filter === null || filter === ending.chapterId);
+  const latest = records?.[0];
+  const chapterKey = (chapterId: string) => chapterId === 'ch1_revolution' ? 'french-revolution' : chapterId;
+  const visibleEndings = (records ?? []).filter((record) => filter === null || chapterKey(record.chapter_id) === filter);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -239,7 +235,7 @@ export function EndingArchiveLayout({ chapters }: { chapters: readonly { id: str
           {latest && (
             <section className="ending-latest" aria-labelledby="ending-latest-heading">
               <h2 id="ending-latest-heading">최근에 맞은 결말</h2>
-              <button type="button" className="ending-latest-link" onClick={openLatestRecord}>{latest.title}</button>
+              <button type="button" className="ending-latest-link" onClick={openLatestRecord}>{latest.ending_title}</button>
             </section>
           )}
         </div>
@@ -249,7 +245,9 @@ export function EndingArchiveLayout({ chapters }: { chapters: readonly { id: str
             <button key={chapter.id} type="button" aria-pressed={filter === chapter.id} onClick={() => setFilter(chapter.id)}>{chapter.title}</button>
           ))}
         </div>
-        {visibleEndings.length === 0 && <p className="ending-empty" role="status">기록 없음</p>}
+        {loadError && <p role="alert">엔딩 기록을 불러올 수 없습니다.</p>}
+        {records && records.length === 0 && <p className="ending-empty" role="status">아직 저장된 엔딩이 없습니다.</p>}
+        {records && records.length > 0 && visibleEndings.length === 0 && <p className="ending-empty" role="status">이 챕터에 기록된 엔딩이 없습니다.</p>}
         {visibleEndings.length > 0 && <motion.ul
           key={filter ?? 'all'}
           className="ending-grid"
@@ -259,10 +257,10 @@ export function EndingArchiveLayout({ chapters }: { chapters: readonly { id: str
           variants={{ visible: { transition: { staggerChildren: reduceMotion ? 0 : 0.1 * motionScale } } }}
         >
           {visibleEndings.map((ending) => {
-            const chapterTitle = chapters.find((chapter) => chapter.id === ending.chapterId)?.title;
+            const chapterTitle = chapters.find((chapter) => chapter.id === chapterKey(ending.chapter_id))?.title;
             return (
               <motion.li
-                key={ending.id}
+                key={ending.session_id}
                 className="ending-card"
                 variants={{
                   hidden: { opacity: 0, y: 10 },
@@ -274,18 +272,14 @@ export function EndingArchiveLayout({ chapters }: { chapters: readonly { id: str
                 }}
               >
                 <article
-                  ref={latest?.id === ending.id ? latestRecordRef : undefined}
-                  tabIndex={latest?.id === ending.id ? -1 : undefined}
-                  aria-labelledby={`ending-title-${ending.id}`}
+                  ref={latest?.session_id === ending.session_id ? latestRecordRef : undefined}
+                  tabIndex={latest?.session_id === ending.session_id ? -1 : undefined}
+                  aria-labelledby={`ending-title-${ending.session_id}`}
                 >
                   <p className="ending-card-chapter">{chapterTitle}</p>
-                  <h2 id={`ending-title-${ending.id}`}>{ending.title}</h2>
-                  <dl className="ending-card-stats">
-                    <div><dt><span aria-hidden="true">👑</span><span className="sr-only">영향력</span></dt><dd>{ending.stats.influence}</dd></div>
-                    <div><dt><span aria-hidden="true">⚖️</span><span className="sr-only">이념</span></dt><dd>{ending.stats.ideology}</dd></div>
-                    <div><dt><span aria-hidden="true">⚔️</span><span className="sr-only">수단</span></dt><dd>{ending.stats.tactics}</dd></div>
-                  </dl>
-                  <p className="ending-card-memory">{ending.description}</p>
+                  <h2 id={`ending-title-${ending.session_id}`}>{ending.ending_title}</h2>
+                  <SceneImageCard sessionId={ending.session_id} entryTurn={ending.scene_image?.entry_turn ?? null} initialImage={ending.scene_image} />
+                  <p className="ending-card-memory">{ending.real_history_diff}</p>
                   <span className="ending-card-seal"><ReportIcon className="ending-card-report" /></span>
                 </article>
               </motion.li>

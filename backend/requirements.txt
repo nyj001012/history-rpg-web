@@ -4,6 +4,7 @@ google-genai>=1.39,<2
 uvicorn>=0.34,<1
 redis>=5.2,<7
 pymongo>=4.11,<5
+Pillow>=13,<14
 pytest>=8.3,<9
 pytest-mock>=3.14,<4
 httpx>=0.28,<1

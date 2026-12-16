@@ -48,6 +48,7 @@ class GameSession:
     persona: Persona = field(init=False)
     stats: PlayerStats = field(init=False)
     scene_id: int = field(init=False)
+    scene_entry_turn: int = field(init=False, default=1)
     ending: str | None = field(init=False, default=None)
     reports: dict[int, PlayerStatusReport] = field(init=False, default_factory=dict)
     _count: int = field(init=False, default=0)
@@ -165,6 +166,8 @@ class GameSession:
         self.reports[turn] = response.report.model_copy(deep=True)
         self.turn = turn
         self.stats = response.stats
+        if self.scene_id != response.scene_id:
+            self.scene_entry_turn = response.turn
         self.scene_id = response.scene_id
         self.ending = ending
         self.recent_history.append(TurnRecord(turn, player_input, response))
