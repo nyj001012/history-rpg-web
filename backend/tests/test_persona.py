@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from pymongo import MongoClient
 
 from app import main
-from test_game_api import CHAPTER, START, TURN, FakeGemini, decision, start, turn
+from test_game_api import CHAPTER, START, TURN, FakeGemini, decision, start, turn, without_scene_image_fields
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +60,7 @@ def test_b01_b03_b04_opening(fields, scene, publish_assets, monkeypatch):
     assert all(word in instruction for word in ("110", "130", "시대", "갈등", "선택지"))
     body = response.json()
     assert body["session_id"]
-    assert body == dict(result, turn=1, session_id=body["session_id"], chapter_id=CHAPTER,
+    assert without_scene_image_fields(body) == dict(result, turn=1, session_id=body["session_id"], chapter_id=CHAPTER,
                         asset_key=asset, current_trust=45,
                         report=dict(persona=result["persona"], stats=result["stats"],
                                     latest_tendency=None, madness_score=None,
@@ -107,7 +107,9 @@ def test_b04_b05_b06_fallback(error, monkeypatch, caplog):
         response = client.post(START, json=dict(chapter_id=CHAPTER, persona_input="private_input"))
         assert response.status_code == 200
         body = response.json()
-        assert body == dict(expected, session_id=body["session_id"])
+        assert without_scene_image_fields(body) == dict(
+            without_scene_image_fields(expected), session_id=body["session_id"],
+        )
         assert body["persona"] == [dict(key="설정", value="private_input")]
         create.assert_called_once()
     if error == "broken":

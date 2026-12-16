@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, useAnimationControls } from 'framer-motion';
+import { SceneImageCard } from './SceneImageCard';
 import { PersonaSetup } from './Protagonist';
 import { GameApiError, startGame, submitTurn, type PlayerStatusReport, type StartResponse, type TurnResponse } from './api/gameApi';
 import { GameHeader, ReportIcon, useGameTextSize } from './EndingArchive.tsx';
@@ -638,36 +639,6 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
   return { ...game, ending, canSubmit, start, play, reset: () => setGame(startingGame) };
 }
 
-const sceneSlots = [
-  '대성공, 군림', '위기, 도망', '투옥, 절망', '선동, 카리스마', '대혼돈, 아수라장',
-  '몰락, 처형', '굴복, 타협', '허무, 방관', '조력, 헌신', '추방, 유배',
-];
-
-function SceneBanner({ assetKey, sceneId }: { assetKey: string; sceneId: number }) {
-  const [failed, setFailed] = useState(false);
-  const slot = sceneSlots[sceneId - 1];
-  const caption = <div className="chat-scene-caption">
-    <span>장면 {sceneId}</span>
-    <strong>{slot}</strong>
-    <code>{assetKey}</code>
-  </div>;
-
-  return (
-    <div className="chat-scene-wrap">
-      {failed ? (
-        <section className="chat-scene chat-scene-fallback" aria-label="장면 이미지 대체 카드">
-          {caption}
-        </section>
-      ) : (
-        <figure className="chat-scene">
-          <img src={`/assets/scenes/${assetKey}.png`} alt={slot} onError={() => setFailed(true)} />
-          <figcaption>{caption}</figcaption>
-        </figure>
-      )}
-    </div>
-  );
-}
-
 function ChatLogEntry({ entry, reduceMotion }: { entry: ChatEntry; reduceMotion: boolean }) {
   const rise = {
     initial: reduceMotion ? false as const : { opacity: 0, y: 16 },
@@ -916,7 +887,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
               {showDashboard ? '보고서 닫기' : '상태 보고서'}
             </button>
           )}
-          {game.session && <SceneBanner key={game.session.asset_key} assetKey={game.session.asset_key} sceneId={game.session.scene_id} />}
+          {game.session && <SceneImageCard key={`${game.session.session_id}-${game.session.scene_entry_turn}`} sessionId={game.session.session_id} entryTurn={game.session.scene_entry_turn ?? null} initialImage={game.session.scene_image ?? null} />}
         </div>
 
         <div

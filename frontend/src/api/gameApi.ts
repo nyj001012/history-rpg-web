@@ -6,6 +6,7 @@ type SceneId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 type Persona = { key: string; value: string }[];
 type PlayerStats = { trust: number; wealth: number; influence: number };
 type Tendency = 'moderate' | 'radical' | 'madness';
+export type SceneImageStatus = { entry_turn: number; status: 'pending' } | { entry_turn: number; status: 'ready'; image_url: string } | { entry_turn: number; status: 'fallback'; reason: string };
 
 export type PlayerStatusReport = {
   persona: Persona;
@@ -17,6 +18,8 @@ export type PlayerStatusReport = {
 };
 
 type GameResponse = {
+  scene_entry_turn?: number | null;
+  scene_image?: SceneImageStatus | null;
   session_id: string;
   chapter_id: string;
   narrative: string;

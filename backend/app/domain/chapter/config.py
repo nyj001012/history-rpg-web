@@ -11,3 +11,6 @@ class ChapterConfig:
     initial_scene: int = 1
     max_trust: int = 100
     max_turn: int = 20
+    image_era: str = ""
+    image_place: str = ""
+    image_rules: tuple[str, ...] = ()

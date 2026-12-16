@@ -4,6 +4,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 from .common import Choices, GameModel, NonEmptyText, SceneId, Tendency, TrustDelta
 from .persona import Persona, PlayerStats, Score
+from .scene_images import SceneEntryTurn, SceneImageStatus
 
 
 class PlayerStatusReport(GameModel):
@@ -41,6 +42,8 @@ class RecordedStart(PlayerResponse):
 
 class StartResponse(RecordedStart):
     report: PlayerStatusReport
+    scene_entry_turn: SceneEntryTurn | None = None
+    scene_image: SceneImageStatus | None = None
 
 
 class RecordedTurn(PlayerResponse):
@@ -60,6 +63,9 @@ class RecordedTurn(PlayerResponse):
 
 class TurnResponse(RecordedTurn):
     report: PlayerStatusReport
+    scene_entry_turn: SceneEntryTurn | None = None
+    scene_image: SceneImageStatus | None = None
+    ending_scene_entry_turn: SceneEntryTurn | None = None
 
 
 class Error(GameModel):
