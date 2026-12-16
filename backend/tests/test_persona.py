@@ -1,6 +1,6 @@
 import logging
 import os
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from pymongo import MongoClient
 
 from app import main
-from test_game_api import CHAPTER, START, TURN, FakeGemini, decision, start, turn, without_scene_image_fields
+from test_game_api import CHAPTER, START, TURN, FakeGMTransport, decision, start, turn, without_scene_image_fields
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +46,7 @@ def test_b01_b03_b04_opening(fields, scene, publish_assets, monkeypatch):
     asset = f"{CHAPTER}_scene_{scene:02}"
     publish_assets(asset)
     result = candidate(scene_id=scene)
-    opening = FakeGemini(result)
+    opening = FakeGMTransport(result)
     app = main.create_app(opening_transport=opening)
     with TestClient(app) as client:
         create = observe_create(app, monkeypatch)
@@ -73,7 +73,7 @@ def test_b01_b03_b04_opening(fields, scene, publish_assets, monkeypatch):
     ({"chapter_id": "unknown"}, 404),
 ])
 def test_b02_invalid(fields, status, monkeypatch):
-    opening = FakeGemini(candidate())
+    opening = FakeGMTransport(candidate())
     app = main.create_app(opening_transport=opening)
     with TestClient(app) as client:
         create = observe_create(app, monkeypatch)
@@ -98,7 +98,7 @@ def test_b04_b05_b06_fallback(error, monkeypatch, caplog):
     with TestClient(main.create_app()) as client:
         expected = client.post(START, json=dict(chapter_id=CHAPTER, persona_input="private_input")).json()
     assert expected["persona"] and expected["stats"] == stats(50, 35, 35)
-    opening = FakeGemini(error)
+    opening = FakeGMTransport(error)
     if error == "broken":
         opening = AsyncMock(return_value="{secret_value")
     app = main.create_app(opening_transport=opening)
@@ -142,8 +142,8 @@ def database(request, monkeypatch):
     (stats(65, 80, 80), stats(65, 80, 80)), (stats(100, 100, 100), stats(65, 80, 80)),
 ])
 def test_b06_limits(database, raw, expected):
-    opening = FakeGemini(candidate(stats=raw))
-    gm = FakeGemini(decision())
+    opening = FakeGMTransport(candidate(stats=raw))
+    gm = FakeGMTransport(decision())
     with TestClient(main.create_app(gm_transport=gm, opening_transport=opening)) as client:
         body = client.post(START, json=dict(chapter_id=CHAPTER, persona_input="전부 100")).json()
         assert body["stats"] == expected and body["current_trust"] == expected["trust"]
@@ -154,13 +154,13 @@ def test_b06_limits(database, raw, expected):
 
 
 def test_b08_b09_clamp_and_omitted_deltas():
-    gm = FakeGemini(
+    gm = FakeGMTransport(
         decision(trust_delta=-30, wealth_delta=-20, influence_delta=-20),
         decision(trust_delta=25, wealth_delta=20),
         decision(influence_delta=20), decision(),
         *[decision(trust_delta=25, wealth_delta=20, influence_delta=20) for _ in range(5)],
     )
-    opening = FakeGemini(candidate(stats=stats(45, 10, 10)))
+    opening = FakeGMTransport(candidate(stats=stats(45, 10, 10)))
     with TestClient(main.create_app(gm_transport=gm, opening_transport=opening)) as client:
         session = start(client)["session_id"]
         for index, expected in enumerate([
@@ -179,7 +179,7 @@ def test_b08_b09_clamp_and_omitted_deltas():
 @pytest.mark.parametrize("exhaust", [True, False])
 def test_b08_invalid_deltas(field, value, exhaust):
     invalid = decision(trust_delta=20, **{field: value})
-    gm = FakeGemini(invalid, invalid, invalid if exhaust else decision(wealth_delta=3))
+    gm = FakeGMTransport(invalid, invalid, invalid if exhaust else decision(wealth_delta=3))
     with TestClient(main.create_app(gm_transport=gm)) as client:
         body = turn(client, start(client)["session_id"])
     assert len(gm.calls) == 3 and gm.calls[0] == gm.calls[1] == gm.calls[2]
@@ -189,11 +189,11 @@ def test_b08_invalid_deltas(field, value, exhaust):
 
 def test_b10_context_and_assets(publish_assets):
     tendencies = ["moderate", "radical", "madness"]
-    gm = FakeGemini(*(decision(scene_id=i, tendency=tendencies[i % 3], trust_delta=1,
+    gm = FakeGMTransport(*(decision(scene_id=i, tendency=tendencies[i % 3], trust_delta=1,
                                wealth_delta=2, influence_delta=-1) for i in range(1, 11)))
     publish_assets(*(f"{CHAPTER}_scene_{i:02}{suffix}" for i in range(1, 11)
                      for suffix in ("", "_madness")))
-    with TestClient(main.create_app(gm_transport=gm, opening_transport=FakeGemini(candidate()))) as client:
+    with TestClient(main.create_app(gm_transport=gm, opening_transport=FakeGMTransport(candidate()))) as client:
         previous = start(client)
         for i in range(1, 11):
             result = turn(client, previous["session_id"])
@@ -211,7 +211,7 @@ def test_b10_context_and_assets(publish_assets):
 
 
 def test_b13_api_schema():
-    with TestClient(main.create_app(gm_transport=FakeGemini(decision()))) as client:
+    with TestClient(main.create_app(gm_transport=FakeGMTransport(decision()))) as client:
         spec = client.get("/openapi.json").json()
         first = start(client)
         second = turn(client, first["session_id"])
@@ -242,8 +242,8 @@ def test_u03_mongo_persona(database):
         [dict(key=" 직.업 ", value=" 인쇄공 "), dict(key="$빚", value="열 냥")],
         [dict(key="나이", value="서른")],
     ]
-    opening = FakeGemini(*(candidate(persona=person) for person in people))
-    gm = FakeGemini(decision(wealth_delta=4), decision(influence_delta=-3))
+    opening = FakeGMTransport(*(candidate(persona=person) for person in people))
+    gm = FakeGMTransport(decision(wealth_delta=4), decision(influence_delta=-3))
     with TestClient(main.create_app(gm_transport=gm, opening_transport=opening)) as client:
         for i, text in enumerate(["빚을 진 인쇄공", "서른 살"]):
             first = client.post(START, json=dict(chapter_id=CHAPTER, persona_input=text)).json()
@@ -266,8 +266,8 @@ def test_u03_mongo_persona(database):
 @pytest.mark.parametrize("database", ["mongo"], indirect=True)
 @pytest.mark.parametrize("missing", [("persona",), ("stats",), ("persona", "stats")])
 def test_b11_legacy(database, missing):
-    opening = FakeGemini(candidate())
-    gm = FakeGemini(decision(trust_delta=25), decision(trust_delta=5), decision(trust_delta=1))
+    opening = FakeGMTransport(candidate())
+    gm = FakeGMTransport(decision(trust_delta=25), decision(trust_delta=5), decision(trust_delta=1))
     app = main.create_app(gm_transport=gm, opening_transport=opening)
     with TestClient(app) as client:
         first = start(client)
@@ -304,31 +304,6 @@ def test_b11_legacy(database, missing):
         assert database.playthroughs.find_one(key)["state"]["stats"] == body["stats"]
         assert database.play_logs.count_documents(key) == 3
 
-
-def test_b03_b05_sdk_schema_and_no_key(monkeypatch):
-    import json
-    from google import genai
-
-    sdk = MagicMock()
-    generate = AsyncMock(return_value=Mock(text=json.dumps(candidate())))
-    sdk.return_value.aio.models.generate_content = generate
-    monkeypatch.setattr(genai, "Client", sdk)
-    with TestClient(main.create_app()) as client:
-        start(client)
-    generate.assert_not_called()
-    monkeypatch.setenv("GEMINI_API_KEY", "test_key")
-    with TestClient(main.create_app()) as client:
-        body = start(client)
-    generate.assert_awaited_once()
-    assert sdk.call_args.kwargs["http_options"].retry_options.attempts == 1
-    config = generate.await_args.kwargs["config"]
-    if not isinstance(config, dict):
-        config = config.model_dump()
-    schema = config.get("response_json_schema") or config["response_schema"]
-    if hasattr(schema, "model_json_schema"):
-        schema = schema.model_json_schema()
-    assert set(schema["properties"]) == set(candidate())
-    assert body["persona"] == candidate()["persona"]
 
 def test_no_key_preserves_explicit_persona_without_inventing_a_job():
     text = "하루 벌어 하루 먹고 사는 파리의 하층 노동자"

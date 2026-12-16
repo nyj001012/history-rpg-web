@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app import main
 from app.domain.documents import COLLECTION_HISTORICAL_SOURCES
 from app.infrastructure.seed_historical_sources import DEFAULT_SEEDS_DIR, load_historical_source_seeds
-from test_game_api import CHAPTER, FakeGemini, decision, start, turn
+from test_game_api import CHAPTER, FakeGMTransport, decision, start, turn
 
 
 @pytest.fixture
@@ -71,7 +71,7 @@ def test_turn_window(sources):
 def test_b10_turn_sources(mode, sources, monkeypatch, caplog):
     monkeypatch.setenv("DB_URI", "")
     monkeypatch.setattr(logging.getLogger(main.__name__), "handlers", [caplog.handler])
-    gm = FakeGemini(decision())
+    gm = FakeGMTransport(decision())
     app = main.create_app(gm_transport=gm)
     capture = AsyncMock(wraps=main.get_gm_decision)
     monkeypatch.setattr(main, "get_gm_decision", capture)

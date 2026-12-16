@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from app import config
-from app.config import GeminiSettings, LLMSettings, MongoSettings
+from app.config import MongoSettings
 
 
 @pytest.fixture
@@ -12,10 +12,13 @@ def env_file(monkeypatch, tmp_path):
     path = tmp_path / ".env"
     monkeypatch.setattr(config, "DEFAULT_ENV_PATH", path)
     for key in (
-        "GEMINI_API_KEY",
-        "GEMINI_MODEL",
-        "GEMINI_TIMEOUT_SECONDS",
-        "GEMINI_THINKING_BUDGET",
+        "OPENAI_API_KEY",
+        "OPENAI_MODEL",
+        "OPENAI_TIMEOUT_SECONDS",
+        "OPENAI_BASE_URL",
+        "OPENAI_IMAGE_MODEL",
+        "SCENE_IMAGE_TIMEOUT_SECONDS",
+        "SCENE_IMAGE_REQUEST_LIMIT",
         "LLM_PROVIDER",
         "LLM_BASE_URL",
         "LLM_API_KEY",
@@ -32,58 +35,13 @@ def test_default_env_path_is_in_backend():
     assert config.DEFAULT_ENV_PATH == Path(config.__file__).resolve().parents[1] / ".env"
 
 
-def test_gemini_defaults_without_env_file(env_file):
-    settings = GeminiSettings.from_environment()
-
-    assert settings.api_key == ""
-    assert settings.model == "gemini-4-hydrogen"
-    assert settings.timeout_seconds == 20.0
-    assert settings.thinking_budget == 0
-
-
-def test_gemini_timeout_defaults_with_a_dotenv_comment_and_no_value(env_file):
-    env_file.write_text("GEMINI_TIMEOUT_SECONDS= # use default\n", encoding="utf-8")
-
-    assert GeminiSettings.from_environment().timeout_seconds == 20.0
-
-
-@pytest.mark.parametrize(("value", "expected"), [(" 2.5 ", 2.5), ("   ", 20.0)])
-def test_gemini_timeout(env_file, monkeypatch, value, expected):
-    monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", value)
-
-    assert GeminiSettings.from_environment().timeout_seconds == expected
-
-
-@pytest.mark.parametrize("value", ["0", "-5", "abc", "nan", "inf", "-inf"])
-def test_gemini_rejects_invalid_timeout(env_file, monkeypatch, value):
-    monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", value)
-
-    with pytest.raises(ValueError, match="GEMINI_TIMEOUT_SECONDS"):
-        GeminiSettings.from_environment()
-
-
-@pytest.mark.parametrize(("value", "expected"), [("0", 0), (" 512 ", 512), ("   ", 0)])
-def test_gemini_thinking_budget(env_file, monkeypatch, value, expected):
-    monkeypatch.setenv("GEMINI_THINKING_BUDGET", value)
-
-    assert GeminiSettings.from_environment().thinking_budget == expected
-
-
-@pytest.mark.parametrize("value", ["-1", "1.5", "abc", "true"])
-def test_gemini_rejects_invalid_thinking_budget(env_file, monkeypatch, value):
-    monkeypatch.setenv("GEMINI_THINKING_BUDGET", value)
-
-    with pytest.raises(ValueError, match="GEMINI_THINKING_BUDGET"):
-        GeminiSettings.from_environment()
-
-
 def test_settings_read_dotenv_without_mutating_os_environment(env_file, monkeypatch, tmp_path):
     env_file.write_text(
-        "  # GEMINI_MODEL=ignored\n"
+        "  # OPENAI_MODEL=ignored\n"
         "\n"
-        'GEMINI_API_KEY = "file-key#part=value" # quoted value\n'
-        "GEMINI_MODEL='file-model'\n"
-        "GEMINI_TIMEOUT_SECONDS=3.5\n"
+        'OPENAI_API_KEY = "file-key#part=value" # quoted value\n'
+        "OPENAI_MODEL='file-model'\n"
+        "OPENAI_TIMEOUT_SECONDS=3.5\n"
         'DB_URI="mongodb://localhost:27017/?authSource=admin"\n'
         "DB_NAME=file_db # unquoted value\n",
         encoding="utf-8",
@@ -93,71 +51,86 @@ def test_settings_read_dotenv_without_mutating_os_environment(env_file, monkeypa
     monkeypatch.chdir(other_directory)
     environment_before = dict(os.environ)
 
-    gemini = GeminiSettings.from_environment()
+    openai = config.OpenAISettings.from_environment()
     mongo = MongoSettings.from_environment()
 
-    assert gemini.api_key == "file-key#part=value"
-    assert gemini.model == "file-model"
-    assert gemini.timeout_seconds == 3.5
+    assert openai.api_key == "file-key#part=value"
+    assert openai.model == "file-model"
+    assert openai.timeout_seconds == 3.5
     assert mongo.uri == "mongodb://localhost:27017/?authSource=admin"
     assert mongo.db_name == "file_db"
-    assert gemini.api_key not in repr(gemini)
+    assert openai.api_key not in repr(openai)
     assert mongo.uri not in repr(mongo)
     assert dict(os.environ) == environment_before
 
 
 def test_os_environment_takes_precedence_over_dotenv(env_file, monkeypatch):
     env_file.write_text(
-        "GEMINI_API_KEY=file-key\n"
-        "GEMINI_MODEL=file-model\n"
-        "GEMINI_TIMEOUT_SECONDS=1.5\n"
+        "OPENAI_API_KEY=file-key\n"
+        "OPENAI_MODEL=file-model\n"
+        "OPENAI_TIMEOUT_SECONDS=1.5\n"
         "DB_URI=mongodb://localhost:27017\n"
         "DB_NAME=file_db\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("GEMINI_API_KEY", "os-key")
-    monkeypatch.setenv("GEMINI_MODEL", "os-model")
-    monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "4.5")
+    monkeypatch.setenv("OPENAI_API_KEY", "os-key")
+    monkeypatch.setenv("OPENAI_MODEL", "os-model")
+    monkeypatch.setenv("OPENAI_TIMEOUT_SECONDS", "4.5")
     monkeypatch.setenv("DB_URI", "")
     monkeypatch.setenv("DB_NAME", "os_db")
 
-    gemini = GeminiSettings.from_environment()
+    openai = config.OpenAISettings.from_environment()
     mongo = MongoSettings.from_environment()
 
-    assert gemini.api_key == "os-key"
-    assert gemini.model == "os-model"
-    assert gemini.timeout_seconds == 4.5
+    assert openai.api_key == "os-key"
+    assert openai.model == "os-model"
+    assert openai.timeout_seconds == 4.5
     assert mongo.uri == ""
     assert mongo.db_name == "os_db"
 
 
-def test_llm_settings_defaults_and_openai_compatible_config(env_file, monkeypatch):
-    default_llm = LLMSettings.from_environment()
-    assert default_llm.provider == "gemini"
-    assert default_llm.model == "deepseek-chat"
-    assert default_llm.timeout_seconds == 20.0
-
-    monkeypatch.setenv("LLM_PROVIDER", "openai_compatible")
-    monkeypatch.setenv("LLM_BASE_URL", "https://api.deepseek.com/v1/")
-    monkeypatch.setenv("LLM_API_KEY", "sk-secret")
-    monkeypatch.setenv("LLM_MODEL", "deepseek-flash")
-    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "12.5")
-
-    configured = LLMSettings.from_environment()
-    assert configured.provider == "openai_compatible"
-    assert configured.base_url == "https://api.deepseek.com/v1"
-    assert configured.api_key == "sk-secret"
-    assert configured.model == "deepseek-flash"
-    assert configured.timeout_seconds == 12.5
-    assert configured.api_key not in repr(configured)
+def test_be02_defaults_and_legacy_settings_ignored(env_file, monkeypatch):
+    env_file.write_text(
+        "LLM_API_KEY=old-key\nLLM_MODEL=old-model\nLLM_PROVIDER=gemini\n"
+        "SCENE_IMAGE_MODEL=old-image\nOPENAI_BASE_URL=\nOPENAI_MODEL=\n"
+        "OPENAI_TIMEOUT_SECONDS= # default\nOPENAI_IMAGE_MODEL=\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GEMINI_API_KEY", "ignored")
+    settings = config.OpenAISettings.from_environment()
+    images = config.SceneImageSettings.from_environment()
+    assert (settings.api_key, settings.base_url, settings.model, settings.timeout_seconds) == (
+        "", "https://api.openai.com/v1", "gpt-5.4-mini", 20,
+    )
+    assert (images.model, images.timeout_seconds, images.request_limit) == (
+        "gpt-image-2.6-flare", 60, 3,
+    )
 
 
-def test_llm_settings_rejects_invalid_provider_and_missing_base_url(env_file, monkeypatch):
-    monkeypatch.setenv("LLM_PROVIDER", "unknown")
-    with pytest.raises(ValueError, match="LLM_PROVIDER"):
-        LLMSettings.from_environment()
+def test_be02_explicit_empty_key_overrides_file(env_file, monkeypatch):
+    env_file.write_text("OPENAI_API_KEY=file-key\n", encoding="utf-8")
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    assert config.OpenAISettings.from_environment().api_key == ""
 
-    monkeypatch.setenv("LLM_PROVIDER", "openai_compatible")
-    monkeypatch.setenv("LLM_API_KEY", "sk-secret")
-    with pytest.raises(ValueError, match="LLM_BASE_URL"):
-        LLMSettings.from_environment()
+
+@pytest.mark.parametrize(
+    ("setting", "env_key"),
+    [("OpenAISettings", "OPENAI_TIMEOUT_SECONDS"), ("SceneImageSettings", "SCENE_IMAGE_TIMEOUT_SECONDS")],
+)
+@pytest.mark.parametrize("bad", ["0", "-1", "inf", "nan"])
+def test_be02_requires_positive_finite_timeout(env_file, monkeypatch, setting, env_key, bad):
+    monkeypatch.setenv(env_key, bad)
+    with pytest.raises(ValueError, match=env_key):
+        getattr(config, setting).from_environment()
+
+
+@pytest.mark.parametrize("bad", ["-1", "0.5"])
+def test_be02_requires_nonnegative_integer_limit(env_file, monkeypatch, bad):
+    monkeypatch.setenv("SCENE_IMAGE_REQUEST_LIMIT", bad)
+    with pytest.raises(ValueError, match="SCENE_IMAGE_REQUEST_LIMIT"):
+        config.SceneImageSettings.from_environment()
+
+
+def test_be02_accepts_zero_limit(env_file, monkeypatch):
+    monkeypatch.setenv("SCENE_IMAGE_REQUEST_LIMIT", "0")
+    assert config.SceneImageSettings.from_environment().request_limit == 0

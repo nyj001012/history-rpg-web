@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from pymongo import MongoClient
 
 from app import main
-from test_game_api import CHAPTER, START, TURN, FakeGemini, decision, turn
+from test_game_api import CHAPTER, START, TURN, FakeGMTransport, decision, turn
 from test_persona import candidate
 
 COOKIE = "history_rpg_guest"
@@ -86,8 +86,8 @@ def database(monkeypatch):
 
 def app_with(generator, *, openings=None, turns=()):
     return main.create_app(
-        opening_transport=FakeGemini(*(openings or [candidate(scene_id=1)])),
-        gm_transport=FakeGemini(*turns),
+        opening_transport=FakeGMTransport(*(openings or [candidate(scene_id=1)])),
+        gm_transport=FakeGMTransport(*turns),
         scene_image_generator=generator,
     )
 
@@ -268,7 +268,7 @@ def test_be04_persona_and_model_changes_do_not_share_cached_images(database, mon
         cookie = client.cookies.get(COOKIE)
     assert len(generator.calls) == 2
 
-    monkeypatch.setenv("SCENE_IMAGE_MODEL", "test-image-model-v2")
+    monkeypatch.setenv("OPENAI_IMAGE_MODEL", "test-image-model-v2")
     with TestClient(app_with(generator), cookies={COOKIE: cookie}) as client:
         session_id = launch(client).json()["session_id"]
         assert finished(client, session_id, 1)["status"] == "ready"
@@ -298,6 +298,7 @@ def test_be04_cache_hit_is_reused_after_request_limit(database):
 
 
 def test_be05_two_workers_reserve_only_once_and_fourth_cache_miss_is_limited(database):
+    """Retained for issue #88 BE-09."""
     generator = Generator(blocked=True)
     turns = tuple(decision(scene_id=i) for i in (2, 3, 4))
     with TestClient(app_with(generator, turns=turns)) as client, TestClient(app_with(generator)):
@@ -323,6 +324,7 @@ def test_be05_two_workers_reserve_only_once_and_fourth_cache_miss_is_limited(dat
 
 @pytest.mark.parametrize("recover", [False, True])
 def test_be06_restarts_expired_claims_without_repeating_model_call(database, recover):
+    """Retained for issue #88 BE-09 and BE-10."""
     generator = Generator(blocked=True)
     with TestClient(app_with(generator, turns=[decision(scene_id=2)])) as client:
         response = launch(client)

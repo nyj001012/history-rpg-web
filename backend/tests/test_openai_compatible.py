@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.application.gm_turn import GMProviderError, GMTurnContext
-from app.config import LLMSettings
+from app import config
 from app.infrastructure.openai_compatible import (
     OpenAICompatibleProvider,
     create_openai_compatible_client,
@@ -41,6 +41,7 @@ def test_openai_compatible_transport_and_provider_parse_json():
             json={
                 "choices": [
                     {
+                        "finish_reason": "stop",
                         "message": {
                             "content": '```json\n{"narrative":"군중이 모입니다.","tendency":"moderate","trust_delta":5,"scene_id":4,"ending":null,"choices":["연설한다"]}\n```'
                         }
@@ -49,8 +50,7 @@ def test_openai_compatible_transport_and_provider_parse_json():
             },
         )
 
-    settings = LLMSettings(
-        provider="openai_compatible",
+    settings = config.OpenAISettings(
         base_url="https://api.deepseek.com/v1",
         api_key="sk-test",
         model="deepseek-flash",
@@ -104,11 +104,10 @@ def test_openai_compatible_translates_http_status_errors(
     assert str(exc_info.value) == expected_reason
 
 
-def test_create_app_switches_to_openai_compatible_provider(monkeypatch):
-    monkeypatch.setenv("LLM_PROVIDER", "openai_compatible")
-    monkeypatch.setenv("LLM_BASE_URL", "https://api.deepseek.com/v1")
-    monkeypatch.setenv("LLM_API_KEY", "sk-test")
-    monkeypatch.setenv("LLM_MODEL", "deepseek-flash")
+def test_create_app_uses_openai_provider(monkeypatch):
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.deepseek.com/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_MODEL", "deepseek-flash")
     monkeypatch.delenv("DB_URI", raising=False)
 
     with TestClient(main.create_app()) as client:
@@ -117,8 +116,7 @@ def test_create_app_switches_to_openai_compatible_provider(monkeypatch):
 
 
 def test_create_openai_compatible_client_sets_base_url_and_bearer():
-    settings = LLMSettings(
-        provider="openai_compatible",
+    settings = config.OpenAISettings(
         base_url="https://api.groq.com/openai/v1",
         api_key="gsk-test",
         model="llama-3.3-70b-versatile",
@@ -142,6 +140,7 @@ def test_openai_compatible_uses_max_completion_tokens_for_reasoning_models():
             json={
                 "choices": [
                     {
+                        "finish_reason": "stop",
                         "message": {
                             "content": '{"narrative":"군중이 모입니다.","tendency":"moderate","trust_delta":0,"scene_id":1,"ending":null,"choices":[]}'
                         }
