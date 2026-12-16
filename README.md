@@ -30,6 +30,10 @@ FastAPI는 실행 디렉터리에 관계없이 `backend/.env`를 읽는다. 같�
 - `GEMINI_MODEL`의 기본값은 `gemini-4-hydrogen`다.
 - `GEMINI_TIMEOUT_SECONDS`의 기본값은 `20`초다. 값을 지정할 때는 유한한 양수를 입력한다.
 
+### 장면 이미지 생성
+
+`GEMINI_API_KEY`와 `DB_URI`를 설정하면 페르소나와 현재 장면을 반영한 이미지를 생성하고 MongoDB에 저장한다. 이미지 모델은 `SCENE_IMAGE_MODEL`로 지정하며 기본값은 `gemini-3.1-flash-image`다. 회차별 생성 요청 한도(`SCENE_IMAGE_REQUEST_LIMIT`)는 기본 3회, 요청 제한 시간(`SCENE_IMAGE_TIMEOUT_SECONDS`)은 기본 60초다. 한도 도달이나 생성 실패 시 채팅창에 대체 카드가 표시된다. 같은 게스트가 같은 조건으로 플레이하면 저장된 이미지를 재사용하며, 확정된 엔딩 기록에서도 장면 이미지를 볼 수 있다. 실제 Gemini API 키에 해당 모델을 사용할 권한과 쿼터가 필요하다.
+
 설정을 마친 뒤 같은 터미널에서 FastAPI를 실행한다.
 
 ```bash
