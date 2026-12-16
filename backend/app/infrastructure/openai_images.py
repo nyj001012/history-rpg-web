@@ -61,8 +61,14 @@ class OpenAISceneImageGenerator:
             "Chapter rules:\n" + "\n".join(request.image_rules),
             "Scene data (JSON):\n" + json.dumps(scene.model_dump(mode="json"), ensure_ascii=False),
         ))
-        payload = {"model": request.model, "prompt": prompt, "n": 1,
-                   "size": "1536x864", "output_format": "webp"}
+        payload = {
+            "model": request.model,
+            "prompt": prompt,
+            "n": 1,
+            "size": "1280x720",
+            "quality": "low",
+            "output_format": "webp",
+        }
         if request.reference_data is None:
             response = await self.client.post("images/generations", json=payload)
         else:

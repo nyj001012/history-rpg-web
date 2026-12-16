@@ -218,7 +218,10 @@ def test_be01_be06_be07_generation_persists_and_reuses_reference(route_openai, d
         assert request.headers["Authorization"] == f"Bearer {SECRET}"
     initial = json.loads(requests[0].content)
     assert initial["model"] == "gpt-image-2.6-flare"
-    assert initial["n"] == 1 and initial["size"] == "1536x864" and initial["output_format"] == "webp"
+    assert initial["n"] == 1
+    assert initial["size"] == "1280x720"
+    assert initial["quality"] == "low"
+    assert initial["output_format"] == "webp"
     assert CHAPTER in initial["prompt"]
     assert "stained-glass vector illustration" in initial["prompt"]
     assert "thick, rough, straight black lead lines" in initial["prompt"]
@@ -240,7 +243,8 @@ def test_be01_be06_be07_generation_persists_and_reuses_reference(route_openai, d
     assert reference.get_payload(decode=True) == WEBP
     assert parts["model"].get_content() == initial["model"]
     assert parts["n"].get_content() == "1"
-    assert parts["size"].get_content() == "1536x864"
+    assert parts["size"].get_content() == initial["size"]
+    assert parts["quality"].get_content() == initial["quality"]
     assert parts["output_format"].get_content() == "webp"
     assert all(client.is_closed for client in clients)
 
