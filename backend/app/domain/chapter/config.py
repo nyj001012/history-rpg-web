@@ -14,3 +14,4 @@ class ChapterConfig:
     image_era: str = ""
     image_place: str = ""
     image_rules: tuple[str, ...] = ()
+    image_style_id: str = ""
