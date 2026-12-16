@@ -220,10 +220,20 @@ def test_be01_be06_be07_generation_persists_and_reuses_reference(route_openai, d
     assert initial["model"] == "gpt-image-2.6-flare"
     assert initial["n"] == 1 and initial["size"] == "1536x864" and initial["output_format"] == "webp"
     assert CHAPTER in initial["prompt"]
+    assert "stained-glass vector illustration" in initial["prompt"]
+    assert "thick, rough, straight black lead lines" in initial["prompt"]
+    assert "high dais" in initial["prompt"]
+    assert "{historical_setting}" not in initial["prompt"]
     message = BytesParser(policy=policy.default).parsebytes(
         b"Content-Type: " + requests[1].headers["content-type"].encode() + b"\r\n\r\n" + requests[1].content,
     )
     parts = {part.get_param("name", header="content-disposition"): part for part in message.iter_parts()}
+    edit_prompt = parts["prompt"].get_content()
+    assert "stained-glass vector illustration" in edit_prompt
+    assert "thick, rough, straight black lead lines" in edit_prompt
+    assert "narrow alley" in edit_prompt
+    assert "high dais" not in edit_prompt
+    assert "{historical_setting}" not in edit_prompt
     reference = parts["image[]"]
     assert reference.get_content_type() == "image/webp"
     assert Path(reference.get_filename()).suffix.lower() == ".webp"
