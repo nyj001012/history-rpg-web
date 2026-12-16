@@ -221,6 +221,7 @@ def test_be01_be06_be07_generation_persists_and_reuses_reference(route_openai, d
     assert initial["n"] == 1
     assert initial["size"] == "1280x720"
     assert initial["quality"] == "low"
+    assert initial["complexity"] == "low"
     assert initial["output_format"] == "webp"
     assert CHAPTER in initial["prompt"]
     assert "stained-glass vector illustration" in initial["prompt"]
@@ -245,6 +246,7 @@ def test_be01_be06_be07_generation_persists_and_reuses_reference(route_openai, d
     assert parts["n"].get_content() == "1"
     assert parts["size"].get_content() == initial["size"]
     assert parts["quality"].get_content() == initial["quality"]
+    assert parts["complexity"].get_content() == initial["complexity"]
     assert parts["output_format"].get_content() == "webp"
     assert all(client.is_closed for client in clients)
 

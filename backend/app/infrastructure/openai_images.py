@@ -69,6 +69,8 @@ class OpenAISceneImageGenerator:
             "quality": "low",
             "output_format": "webp",
         }
+        if request.model.startswith(("gpt-image-2.6-flare", "gpt-image-2.6-sunburst")):
+            payload["complexity"] = "low"
         if request.reference_data is None:
             response = await self.client.post("images/generations", json=payload)
         else:
