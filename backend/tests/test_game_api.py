@@ -31,7 +31,7 @@ def decision(**overrides):
     }
 
 
-class FakeGemini:
+class FakeGMTransport:
     def __init__(self, *results):
         self.results = iter(results)
         self.calls = []
@@ -59,7 +59,7 @@ def turn(client, session_id, player_input='군중과 이야기를 나눈다'):
 def test_be_01_start_and_first_turn(publish_assets):
     publish_assets(f'{CHAPTER}_scene_01', f'{CHAPTER}_scene_02')
     result = decision(tendency='radical', trust_delta=7)
-    gm = FakeGemini(result)
+    gm = FakeGMTransport(result)
     with TestClient(main.create_app(gm_transport=gm)) as client:
         opening = start(client)
         assert gm.calls == []
@@ -114,7 +114,7 @@ def test_be_01_start_and_first_turn(publish_assets):
 @pytest.mark.parametrize('error', [TimeoutError, ConnectionError])
 def test_be_02_transient_errors_fall_back_after_three_calls(error, publish_assets):
     publish_assets(f'{CHAPTER}_scene_08')
-    gm = FakeGemini(error(), error(), error(), decision())
+    gm = FakeGMTransport(error(), error(), error(), decision())
     with TestClient(main.create_app(gm_transport=gm)) as client:
         opening = start(client)
         session_id = opening['session_id']
@@ -157,7 +157,7 @@ def test_be_asset_01_start_and_turn_keep_scene_ids_with_missing_png(publish_asse
     record_asset_generation_result(f'{CHAPTER}_scene_01', None)
     record_asset_generation_result(f'{CHAPTER}_scene_02', None)
 
-    gm = FakeGemini(decision(scene_id=2))
+    gm = FakeGMTransport(decision(scene_id=2))
     with TestClient(main.create_app(gm_transport=gm)) as client:
         opening = start(client)
         assert (opening['scene_id'], opening['asset_key']) == (1, fallback)
@@ -168,7 +168,7 @@ def test_be_asset_01_start_and_turn_keep_scene_ids_with_missing_png(publish_asse
 @pytest.mark.parametrize('failures', [1, 2])
 def test_be_03_successful_retry_applies_turn_once(failures):
     result = decision(trust_delta=8)
-    gm = FakeGemini(*(ConnectionError() for _ in range(failures)), result, decision())
+    gm = FakeGMTransport(*(ConnectionError() for _ in range(failures)), result, decision())
     with TestClient(main.create_app(gm_transport=gm)) as client:
         session_id = start(client)['session_id']
         action = '통행 허가를 요청한다'
@@ -188,7 +188,7 @@ def test_be_03_successful_retry_applies_turn_once(failures):
 
 
 def test_be_06_rejects_unsupported_chapter_and_ended_session():
-    gm = FakeGemini(decision(ending='협상이 끝났다'))
+    gm = FakeGMTransport(decision(ending='협상이 끝났다'))
     with TestClient(main.create_app(gm_transport=gm)) as client:
         assert client.post(START, json={'chapter_id': 'unknown'}).status_code == 404
         assert gm.calls == []
@@ -201,7 +201,7 @@ def test_be_06_rejects_unsupported_chapter_and_ended_session():
 
 
 def test_be_07_clamps_upper_trust_and_allows_model_ending():
-    gm = FakeGemini(decision(trust_delta=25), decision(trust_delta=20), decision(trust_delta=25, ending='협상이 끝났다'))
+    gm = FakeGMTransport(decision(trust_delta=25), decision(trust_delta=20), decision(trust_delta=25, ending='협상이 끝났다'))
     with TestClient(main.create_app(gm_transport=gm)) as client:
         session_id = start(client)['session_id']
         turn(client, session_id)
@@ -225,7 +225,7 @@ def test_b09_be_07_terminal_precedence_at_turn_limit(terminal_kind):
     else:
         steps.extend(TimeoutError() for _ in range(3))
 
-    gm = FakeGemini(*steps)
+    gm = FakeGMTransport(*steps)
     with TestClient(main.create_app(gm_transport=gm)) as client:
         session_id = start(client)['session_id']
         for expected_turn in range(2, 20):
@@ -319,7 +319,7 @@ def test_report_progression(sequence, scores):
             results.extend([TimeoutError()] * 3)
         else:
             results.append(decision(tendency=tendencies[key], npc_reaction=' 환호 ' if key == 'm' else ' '))
-    gm = FakeGemini(*results)
+    gm = FakeGMTransport(*results)
     with TestClient(main.create_app(gm_transport=gm)) as client:
         opening = start(client)
         for key, score in zip(sequence, scores, strict=True):
@@ -351,15 +351,14 @@ def test_report_contract():
 
 @pytest.mark.parametrize('reaction', [None, '', '  ', ' 환호 '])
 def test_optional_reaction_schema(reaction):
-    from app.infrastructure.gemini import _gemini_response_schema
     from app.schemas.gm import GMDecision
 
-    schema = _gemini_response_schema(GMDecision)
+    schema = GMDecision.model_json_schema()
     assert 'npc_reaction' not in schema['required']
     assert {v['type'] for v in schema['properties']['npc_reaction']['anyOf']} == {'string', 'null'}
     data = decision(npc_reaction=reaction)
     assert GMDecision.model_validate_json(json.dumps(data)).npc_reaction == ((reaction or '').strip() or None)
-    gm = FakeGemini(data)
+    gm = FakeGMTransport(data)
     with TestClient(main.create_app(gm_transport=gm)) as client:
         body = turn(client, start(client)['session_id'])
     assert len(gm.calls) == 1 and 'npc_reaction' in gm.calls[0][0]

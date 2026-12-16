@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
-from app.infrastructure.gemini_prompts import (
+from app.infrastructure.gm_prompts import (
     GM_SYSTEM_INSTRUCTION,
     load_gm_system_instruction,
 )
@@ -39,7 +39,7 @@ assert GM_SYSTEM_INSTRUCTION == expected
 
 
 def test_loads_utf8_prompt_and_strips_surrounding_whitespace(tmp_path):
-    from app.infrastructure.gemini_prompts import load_gm_system_instruction
+    from app.infrastructure.gm_prompts import load_gm_system_instruction
 
     path = tmp_path / "prompt.md"
     content = "게임 마스터 지시\n\n선택지를 생성한다."
@@ -49,7 +49,7 @@ def test_loads_utf8_prompt_and_strips_surrounding_whitespace(tmp_path):
 
 
 def test_missing_gm_prompt_raises_file_not_found(tmp_path):
-    from app.infrastructure.gemini_prompts import load_gm_system_instruction
+    from app.infrastructure.gm_prompts import load_gm_system_instruction
 
     with pytest.raises(FileNotFoundError):
         load_gm_system_instruction(tmp_path / "missing.md")
@@ -57,7 +57,7 @@ def test_missing_gm_prompt_raises_file_not_found(tmp_path):
 
 @pytest.mark.parametrize("content", ["", " \n\t "], ids=["empty", "whitespace"])
 def test_blank_gm_prompt_raises_value_error(tmp_path, content):
-    from app.infrastructure.gemini_prompts import load_gm_system_instruction
+    from app.infrastructure.gm_prompts import load_gm_system_instruction
 
     path = tmp_path / "blank.md"
     path.write_text(content, encoding="utf-8")
@@ -67,7 +67,7 @@ def test_blank_gm_prompt_raises_value_error(tmp_path, content):
 
 
 def test_opening_limits_inference_to_player_input():
-    from app.infrastructure.gemini_prompts import OPENING_SYSTEM_INSTRUCTION
+    from app.infrastructure.gm_prompts import OPENING_SYSTEM_INSTRUCTION
 
     prompt = OPENING_SYSTEM_INSTRUCTION
     assert "하루 벌어 하루 먹고 사는 파리의 하층 노동자" in prompt

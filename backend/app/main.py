@@ -9,26 +9,20 @@ from pymongo.errors import PyMongoError
 from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
 from .application.opening import get_opening
 from .application.scene_image_service import SceneImageService
-from .config import GeminiSettings, LLMSettings, MongoSettings, SceneImageSettings
+from .config import OpenAISettings, MongoSettings, SceneImageSettings
 from .domain.chapter.constants import CHAPTERS
 from .domain.documents.scene_images import SceneImageKeyDocument
 from .domain.session.exceptions import SessionEnded, SessionNotFound
 from .domain.session.scene_images import SceneImageGenerator
-from .infrastructure.gemini import (
-    GMTransport,
-    GeminiProvider,
-    create_gemini_client,
-    create_gemini_transport,
-)
 from .infrastructure.openai_compatible import (
+    GMTransport,
     OpenAICompatibleProvider,
     create_openai_compatible_client,
     create_openai_compatible_transport,
 )
 from .infrastructure.historical_source_store import HistoricalSourceStore
-from .infrastructure.gemini_images import (
-    GeminiSceneImageGenerator,
-    create_image_client,
+from .infrastructure.openai_images import (
+    OpenAISceneImageGenerator,
     load_scene_instruction,
 )
 from .infrastructure.mongo_session_store import MongoSessionStore
@@ -68,8 +62,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(server: FastAPI) -> AsyncIterator[None]:
         configure_logging()
-        settings = GeminiSettings.from_environment()
-        llm_settings = LLMSettings.from_environment()
+        settings = OpenAISettings.from_environment()
         mongo_settings = MongoSettings.from_environment()
         mongo_client = create_mongo_client(mongo_settings) if mongo_settings.uri else None
         server.state.scene_images = None
@@ -89,10 +82,12 @@ def create_app(
                     instruction, prompt_version = load_scene_instruction()
                     generator = scene_image_generator
                     if generator is None and settings.api_key:
-                        image_client = create_image_client(settings.api_key, image_settings.timeout_seconds)
-                        stack.callback(image_client.close)
-                        await stack.enter_async_context(image_client.aio)
-                        generator = GeminiSceneImageGenerator(image_client, instruction)
+                        image_client = create_openai_compatible_client(
+                            OpenAISettings(base_url=settings.base_url, api_key=settings.api_key,
+                                           timeout_seconds=image_settings.timeout_seconds)
+                        )
+                        await stack.enter_async_context(image_client)
+                        generator = OpenAISceneImageGenerator(image_client, instruction)
                     server.state.game_sessions = MongoSessionStore(
                         database, scene_images_enabled=generator is not None,
                     )
@@ -101,60 +96,20 @@ def create_app(
                     )
                 turn = gm_transport
                 opening = opening_transport
-                use_openai_compatible = llm_settings.provider == "openai_compatible"
-                provider_timeout = (
-                    llm_settings.timeout_seconds
-                    if use_openai_compatible
-                    else settings.timeout_seconds
+                provider_timeout = settings.timeout_seconds
+                if settings.api_key and (turn is None or opening is None):
+                    http_client = create_openai_compatible_client(settings)
+                    await stack.enter_async_context(http_client)
+                    if turn is None:
+                        turn = create_openai_compatible_transport(http_client, settings.model)
+                    if opening is None:
+                        opening = create_openai_compatible_transport(http_client, settings.model, opening=True)
+                server.state.gm_provider = (
+                    OpenAICompatibleProvider(turn, provider_timeout) if turn is not None else None
                 )
-
-                if use_openai_compatible:
-                    if llm_settings.api_key and (turn is None or opening is None):
-                        http_client = create_openai_compatible_client(llm_settings)
-                        await stack.enter_async_context(http_client)
-                        if turn is None:
-                            turn = create_openai_compatible_transport(
-                                http_client, llm_settings.model
-                            )
-                        if opening is None:
-                            opening = create_openai_compatible_transport(
-                                http_client, llm_settings.model, opening=True
-                            )
-                    server.state.gm_provider = (
-                        OpenAICompatibleProvider(turn, provider_timeout)
-                        if turn is not None
-                        else None
-                    )
-                    server.state.opening_provider = (
-                        OpenAICompatibleProvider(opening, provider_timeout)
-                        if opening is not None
-                        else None
-                    )
-                else:
-                    if settings.api_key and (turn is None or opening is None):
-                        client = create_gemini_client(settings)
-                        stack.callback(client.close)
-                        await stack.enter_async_context(client.aio)
-                        if turn is None:
-                            turn = create_gemini_transport(
-                                client, settings.model, thinking_budget=settings.thinking_budget
-                            )
-                        if opening is None:
-                            opening = create_gemini_transport(
-                                client,
-                                settings.model,
-                                opening=True,
-                                thinking_budget=settings.thinking_budget,
-                            )
-
-                    server.state.gm_provider = (
-                        GeminiProvider(turn, provider_timeout) if turn is not None else None
-                    )
-                    server.state.opening_provider = (
-                        GeminiProvider(opening, provider_timeout)
-                        if opening is not None
-                        else None
-                    )
+                server.state.opening_provider = (
+                    OpenAICompatibleProvider(opening, provider_timeout) if opening is not None else None
+                )
                 if server.state.scene_images is not None:
                     workers = tuple(
                         asyncio.create_task(server.state.scene_images.run()) for _ in range(2)

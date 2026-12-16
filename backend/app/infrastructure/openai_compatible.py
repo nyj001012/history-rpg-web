@@ -6,12 +6,14 @@ import httpx
 from pydantic import ValidationError
 
 from ..application.gm_turn import GMProviderError, GMTurnContext
-from ..config import LLMSettings
+from ..config import OpenAISettings
 from ..domain.chapter.constants import CHAPTERS
 from ..schemas.gm import GMDecision
 from ..schemas.persona import Opening
-from .gemini import GMTransport
-from .gemini_prompts import GM_SYSTEM_INSTRUCTION, OPENING_SYSTEM_INSTRUCTION, serialize_context
+from collections.abc import Awaitable, Callable
+from .gm_prompts import GM_SYSTEM_INSTRUCTION, OPENING_SYSTEM_INSTRUCTION, serialize_context
+
+GMTransport = Callable[[str, str], Awaitable[str]]
 
 
 _TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504}
@@ -71,12 +73,11 @@ def _translate_http_error(error: Exception) -> GMProviderError:
     return GMProviderError("transport")
 
 
-def create_openai_compatible_client(settings: LLMSettings) -> httpx.AsyncClient:
+def create_openai_compatible_client(settings: OpenAISettings) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         base_url=settings.base_url,
         headers={
             "Authorization": f"Bearer {settings.api_key}",
-            "Content-Type": "application/json",
         },
         timeout=settings.timeout_seconds,
     )
@@ -119,11 +120,21 @@ def create_openai_compatible_transport(
             },
         )
         response.raise_for_status()
-        payload = response.json()
-        choices = payload.get("choices") or []
-        if not choices:
+        try:
+            payload = response.json()
+            choices = payload["choices"]
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                raise ValueError
+            choice = choices[0]
+            message = choice["message"]
+            if not isinstance(message, dict):
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            raise GMProviderError("invalid_output") from None
+        if message.get("refusal"):
+            raise GMProviderError("provider_error", retryable=False)
+        if choice.get("finish_reason") not in (None, "stop"):
             return ""
-        message = choices[0].get("message") or {}
         content = message.get("content")
         return content if isinstance(content, str) else ""
 
