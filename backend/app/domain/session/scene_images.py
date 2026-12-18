@@ -4,6 +4,7 @@ from hashlib import sha256
 from json import dumps
 from typing import TYPE_CHECKING, Protocol
 
+from ..chapter.image_style import ImageStyleId
 from ..documents.scene_images import (
     SceneAppearanceDocument,
     SceneImageInputDocument,
@@ -28,7 +29,9 @@ class Playthrough:
 
     @staticmethod
     def confirm_scene(session: "GameSession", entry_turn: int, scene_id: int, narrative: str,
-                      appearance: SceneAppearanceDocument, enabled: bool) -> SceneImageJobDocument:
+                      appearance: SceneAppearanceDocument, enabled: bool,
+                      image_style_id: ImageStyleId | None = None) -> SceneImageJobDocument:
+        style = {"image_style_id": image_style_id} if image_style_id is not None else {}
         return SceneImageJobDocument(
             key=SceneImageKeyDocument(session_id=session.session_id, entry_turn=entry_turn),
             input=SceneImageInputDocument(
@@ -39,6 +42,7 @@ class Playthrough:
                 narrative=narrative,
                 persona=freeze_appearance(session).attributes,
                 appearance=appearance,
+                **style,
             ),
             status="queued" if enabled else "fallback",
             failure=None if enabled else "unavailable",
@@ -67,12 +71,13 @@ class SceneImageGenerationRequest:
     model: str
     prompt_version: str
     image_rules: tuple[str, ...]
+    image_style_id: ImageStyleId
     reference_data: bytes | None = None
     reference_media_type: str | None = None
 
     def input_hash(self, reference_hash: str | None) -> str:
         payload = {
-            "scene": self.input.model_dump(mode="json"),
+            "scene": self.input.model_dump(mode="json", exclude={"image_style_id"}),
             "model": self.model,
             "prompt_version": self.prompt_version,
             "image_rules": self.image_rules,

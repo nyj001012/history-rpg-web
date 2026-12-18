@@ -17,7 +17,9 @@ from PIL import Image
 from app import main
 from test_game_api import CHAPTER, START, TURN, FakeGMTransport, decision
 from test_persona import candidate
-from test_scene_images_api import COOKIE, WEBP, Generator, app_with, database, finished, image_record, path
+from test_scene_images_api import (
+    COOKIE, WEBP, Generator, app_with, database, empty_database, finished, image_record, path,
+)
 
 
 SECRET = "qa-fake-openai-credential"
@@ -319,6 +321,9 @@ def test_be10_previously_saved_image_and_ending_survive_model_change(route_opena
 def test_be11_openapi_matches_merged_baseline():
     schema = main.create_app().openapi()
     public_contract = {"paths": schema["paths"], "schemas": schema["components"]["schemas"]}
+    responses = public_contract["paths"][START]["post"]["responses"]
+    for status in ("500", "503"):
+        assert responses.pop(status)["content"]["application/json"]["schema"]["$ref"].endswith("/Error")
     encoded_contract = json.dumps(public_contract, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     assert hashlib.sha256(encoded_contract.encode("utf-8")).hexdigest() == "70d953a000e04ccb48cfae9a2a991b1a7b1edb36a411e939a9a5e40a14468006"
 

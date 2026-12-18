@@ -6,6 +6,11 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, Response
 from pymongo.errors import PyMongoError
 
+from .application.chapter_image_style import (
+    ChapterImageStyleUnavailable,
+    ChapterNotRegistered,
+    resolve_start_image_style,
+)
 from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
 from .application.opening import get_opening
 from .application.scene_image_service import SceneImageService
@@ -88,8 +93,10 @@ def create_app(
                         )
                         await stack.enter_async_context(image_client)
                         generator = OpenAISceneImageGenerator(image_client, instruction)
+                    server.state.scene_image_instructions = instruction
                     server.state.game_sessions = MongoSessionStore(
                         database, scene_images_enabled=generator is not None,
+                        style_available=lambda style_id: instruction.style_for(style_id) is not None,
                     )
                     server.state.scene_images = SceneImageService(
                         SceneImageStore(database), generator, image_settings, instruction,
@@ -131,7 +138,11 @@ def create_app(
     @server.post(
         "/api/game/start",
         response_model=StartResponse,
-        responses={404: {"model": Error, "description": "지원되지 않는 챕터"}},
+        responses={
+            404: {"model": Error, "description": "지원되지 않는 챕터"},
+            500: {"model": Error, "description": "유효하지 않은 챕터 화풍 설정"},
+            503: {"model": Error, "description": "챕터 조회 실패"},
+        },
         operation_id="startGame",
     )
     async def start_game(body: StartRequest, request: Request, response: Response) -> StartResponse:
@@ -139,6 +150,26 @@ def create_app(
         if chapter is None:
             raise HTTPException(status_code=404, detail="지원하지 않는 챕터입니다.")
         store: SessionStore | MongoSessionStore = request.app.state.game_sessions
+        image_style_id = None
+        if isinstance(store, MongoSessionStore) and store.scene_images_enabled:
+            try:
+                instruction = request.app.state.scene_image_instructions
+                image_style_id = await resolve_start_image_style(
+                    chapter.chapter_id, store.read_image_style,
+                    lambda style_id: instruction.style_for(style_id) is not None,
+                )
+            except ChapterNotRegistered:
+                raise HTTPException(status_code=404, detail="지원하지 않는 챕터입니다.") from None
+            except ChapterImageStyleUnavailable:
+                _LOGGER.warning("챕터 화풍 설정 오류 (%s)", chapter.chapter_id)
+                raise HTTPException(
+                    status_code=500, detail="챕터 이미지 설정을 사용할 수 없습니다.",
+                ) from None
+            except PyMongoError:
+                _LOGGER.warning("챕터 설정 조회 실패 (%s)", chapter.chapter_id)
+                raise HTTPException(
+                    status_code=503, detail="챕터 설정을 일시적으로 조회할 수 없습니다.",
+                ) from None
         opening = await get_opening(
             chapter, body.persona_input, request.app.state.opening_provider
         )
@@ -153,7 +184,7 @@ def create_app(
                     GUEST_COOKIE, token, max_age=31536000, path="/", httponly=True,
                     samesite="lax", secure=request.url.scheme == "https",
                 )
-            session = await store.create(chapter, opening, user_id=owner_id)
+            session = await store.create(chapter, opening, user_id=owner_id, image_style_id=image_style_id)
         else:
             session = store.create(chapter, opening)
         scene_image: SceneImageStatus = SceneImageFallback(entry_turn=1, reason="unavailable")
