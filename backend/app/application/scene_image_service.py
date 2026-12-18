@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from ..config import SceneImageSettings
 from ..domain.chapter.constants import CHAPTERS
+from ..domain.chapter.image_style import ImageStyleId
 from ..domain.documents.scene_images import (
     SceneImageClaimDocument,
     SceneImageKeyDocument,
@@ -67,9 +68,15 @@ class SceneImageService:
             await self.store.complete_scene(work, now, failure="unavailable")
             return True
 
-        chapter = CHAPTERS.get(work.job.input.chapter_id)
-        style = self._instructions.chapter_styles.get(work.job.input.chapter_id)
+        scene = work.job.input
+        chapter = CHAPTERS.get(scene.chapter_id)
+        if "image_style_id" in scene.model_fields_set:
+            style_id = ImageStyleId.parse(scene.image_style_id)
+            style = self._instructions.style_for(style_id) if style_id is not None else None
+        else:
+            style = self._instructions.chapter_styles.get(scene.chapter_id)
         if chapter is None or style is None:
+            _LOGGER.warning("대기 작업의 챕터 화풍 설정 오류 (%s)", scene.chapter_id)
             await self.store.complete_scene(work, now, failure="unavailable")
             return True
         reference = (
@@ -80,6 +87,7 @@ class SceneImageService:
             model=self._settings.model,
             prompt_version=style.prompt_version,
             image_rules=chapter.image_rules,
+            image_style_id=style.style_id,
             reference_data=reference.data if reference else None,
             reference_media_type=reference.media_type if reference else None,
         )

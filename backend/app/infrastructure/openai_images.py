@@ -12,6 +12,7 @@ import httpx
 
 from ..domain.session.scene_images import GeneratedImage, SceneImageGenerationRequest
 from ..domain.chapter.config import ChapterConfig
+from ..domain.chapter.image_style import ImageStyleId
 from ..domain.documents.scene_images import MAX_SCENE_IMAGE_BYTES
 from .image_validation import valid_image
 
@@ -20,7 +21,7 @@ _PROMPT_DIR = Path(__file__).resolve().parents[3] / "prompts" / "assets"
 
 @dataclass(frozen=True)
 class ChapterImageStyle:
-    style_id: str
+    style_id: ImageStyleId
     text: str
     prompt_version: str
 
@@ -30,6 +31,10 @@ class SceneImageInstructions:
     instruction: str
     slots: Mapping[int, str]
     chapter_styles: Mapping[str, ChapterImageStyle]
+    styles: Mapping[str, ChapterImageStyle]
+
+    def style_for(self, style_id: ImageStyleId) -> ChapterImageStyle | None:
+        return self.styles.get(style_id)
 
 
 def _text_block(markdown: str) -> str:
@@ -55,29 +60,42 @@ def load_scene_instruction(
         raise ValueError("Expected exactly one image prompt for each scene slot 01 through 10")
     style_dir = (directory / "styles").resolve()
     loaded = {}
+
+    def read_style(style_id: str) -> ChapterImageStyle:
+        style_id = ImageStyleId(style_id)
+        path = (style_dir / (style_id + ".md")).resolve()
+        if not path.is_relative_to(style_dir):
+            raise ValueError("Style path outside directory")
+        markdown = path.read_text(encoding="utf-8")
+        if len(re.findall(r"(?m)^```text\s*$", markdown)) != 1:
+            raise ValueError("Expected one text block")
+        block = re.search(r"(?m)^```text\s*\n(.*?)^\s*```\s*$", markdown, re.DOTALL)
+        if block is None or not block.group(1).strip():
+            raise ValueError("Missing image prompt block")
+        style = block.group(1).strip()
+        version = sha256(json.dumps([instruction, style, slots], sort_keys=True).encode()).hexdigest()
+        return ChapterImageStyle(style_id, style, version)
+
     chapter_styles = {}
+    style_errors = (OSError, ValueError, RuntimeError)
     for chapter_id, chapter in chapters.items():
         style_id = chapter.image_style_id
         try:
-            if not isinstance(style_id, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", style_id):
-                raise ValueError("Invalid style ID")
             if style_id not in loaded:
-                path = (style_dir / (style_id + ".md")).resolve()
-                if not path.is_relative_to(style_dir):
-                    raise ValueError("Style path outside directory")
-                markdown = path.read_text(encoding="utf-8")
-                if len(re.findall(r"(?m)^```text\s*$", markdown)) != 1:
-                    raise ValueError("Expected one text block")
-                block = re.search(r"(?m)^```text\s*\n(.*?)^\s*```\s*$", markdown, re.DOTALL)
-                if block is None or not block.group(1).strip():
-                    raise ValueError("Missing image prompt block")
-                style = block.group(1).strip()
-                version = sha256(json.dumps([instruction, style, slots], sort_keys=True).encode()).hexdigest()
-                loaded[style_id] = ChapterImageStyle(style_id, style, version)
+                loaded[style_id] = read_style(style_id)
             chapter_styles[chapter_id] = loaded[style_id]
-        except (OSError, UnicodeError, ValueError, RuntimeError) as error:
+        except (OSError, ValueError, RuntimeError, TypeError) as error:
             raise ValueError(f"Invalid image style for chapter {chapter_id}") from error
-    return SceneImageInstructions(instruction, MappingProxyType(slots), MappingProxyType(chapter_styles))
+    for path in sorted(style_dir.glob("*.md")):
+        if path.stem in loaded:
+            continue
+        try:
+            loaded[path.stem] = read_style(path.stem)
+        except style_errors:
+            continue
+    return SceneImageInstructions(
+        instruction, MappingProxyType(slots), MappingProxyType(chapter_styles), MappingProxyType(loaded),
+    )
 
 
 class OpenAISceneImageGenerator:
@@ -87,14 +105,17 @@ class OpenAISceneImageGenerator:
 
     async def generate(self, request: SceneImageGenerationRequest) -> GeneratedImage:
         scene = request.input
+        style = self.instruction.style_for(request.image_style_id)
+        if style is None or style.prompt_version != request.prompt_version:
+            raise ValueError("Unavailable image style or version")
         setting = ", ".join(part for part in (scene.place, scene.era) if part)
         slot = self.instruction.slots[scene.scene_id].replace("{historical_setting}", setting)
         prompt = "\n\n".join((
             self.instruction.instruction,
-            f"Required visual style:\n{self.instruction.chapter_styles[scene.chapter_id].text}",
+            f"Required visual style:\n{style.text}",
             f"Scene slot composition and palette:\n{slot}",
             "Chapter rules:\n" + "\n".join(request.image_rules),
-            "Scene data (JSON):\n" + json.dumps(scene.model_dump(mode="json"), ensure_ascii=False),
+            "Scene data (JSON):\n" + json.dumps(scene.model_dump(mode="json", exclude={"image_style_id"}), ensure_ascii=False),
         ))
         payload = {
             "model": request.model,

@@ -76,7 +76,7 @@ class Generator:
 
 
 @pytest.fixture
-def database(monkeypatch):
+def empty_database(monkeypatch):
     uri = os.environ.get("DB_TEST_URI")
     if not uri:
         pytest.skip("Set DB_TEST_URI to run the MongoDB integration tests.")
@@ -89,6 +89,14 @@ def database(monkeypatch):
             yield mongo[name]
         finally:
             mongo.drop_database(name)
+
+
+@pytest.fixture
+def database(empty_database):
+    empty_database.chapters.insert_one({
+        "chapter_id": CHAPTER, "image_style_id": "stained-glass",
+    })
+    return empty_database
 
 
 def app_with(generator, *, openings=None, turns=()):
@@ -204,6 +212,7 @@ def test_be01_each_chapter_supplies_its_own_image_rules(database, monkeypatch):
         monkeypatch.setitem(main.CHAPTERS, chapter, replace(
             original, chapter_id=chapter, image_era=era, image_place=place, image_rules=rules,
         ))
+        database.chapters.insert_one({"chapter_id": chapter, "image_style_id": original.image_style_id})
     generator = Generator()
     openings = [candidate(scene_id=1, narrative=f"{place}의 입구") for _, _, place, _ in variants]
     turns = [decision(scene_id=2, narrative=f"{place}의 골목") for _, _, place, _ in variants]
@@ -619,12 +628,12 @@ def test_issue90_be05_shared_style_is_read_once_and_frozen_until_reload(style_pr
     first = loaded.chapter_styles["test-paris"]
     assert first == loaded.chapter_styles["test-london"]
     assert first.text == "Opaque glass panes."
-    assert reads == ["stained-glass.md"]
+    assert reads == ["stained-glass.md", "ink-wash.md"]
     with pytest.raises(TypeError):
         loaded.chapter_styles["test-paris"] = first
     refreshed = openai_images.load_scene_instruction(chapters, prompt_dir=prompt_dir)
     assert refreshed.chapter_styles["test-paris"].text == "New glass."
-    assert reads == ["stained-glass.md", "stained-glass.md"]
+    assert reads == ["stained-glass.md", "ink-wash.md"] * 2
 
 
 def test_issue90_be07_style_version_tracks_content_not_path_or_description(style_prompts):
@@ -671,15 +680,18 @@ def test_issue90_be06_interleaved_generations_and_edits_keep_each_style(database
         monkeypatch.setitem(main.CHAPTERS, chapter, replace(
             _style_chapter(chapter, style), image_era=era, image_place=place, image_rules=(rules,),
         ))
+    database.chapters.insert_one({"chapter_id": london, "image_style_id": "ink-wash"})
     requests = []
     real_client = httpx.AsyncClient
     find_one = AsyncCollection.find_one
+    chapter_lookups = []
 
-    async def guard_chapter_lookup(collection, *args, **kwargs):
-        assert collection.name != "chapters"
+    async def track_chapter_lookup(collection, *args, **kwargs):
+        if collection.name == "chapters":
+            chapter_lookups.append(args[0]["chapter_id"])
         return await find_one(collection, *args, **kwargs)
 
-    monkeypatch.setattr(AsyncCollection, "find_one", guard_chapter_lookup)
+    monkeypatch.setattr(AsyncCollection, "find_one", track_chapter_lookup)
 
     def capture(request):
         assert request.url.host == "provider.example"
@@ -711,6 +723,7 @@ def test_issue90_be06_interleaved_generations_and_edits_keep_each_style(database
         for session in sessions:
             turn(client, session)
             assert finished(client, session, 2)["status"] == "ready"
+    assert chapter_lookups == [paris, london]
     assert [request.url.path for request in requests] == ["/v1/images/generations"] * 2 + ["/v1/images/edits"] * 2
     for index, request in enumerate(requests):
         chapter, era, place, rules, style = cases[index % 2]

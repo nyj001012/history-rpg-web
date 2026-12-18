@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 
 
 SceneImageMediaType = Literal["image/png", "image/jpeg", "image/webp"]
@@ -19,7 +19,19 @@ class SceneAppearanceDocument(BaseModel):
     attributes: list[ScenePersonaAttributeDocument]
 
 
-class SceneImageInputDocument(BaseModel):
+class _StoredStyle(BaseModel):
+    # Retain corrupt values for isolated handling while omitting legacy absence.
+    image_style_id: Any = None
+
+    @model_serializer(mode="wrap")
+    def serialize_style(self, handler):
+        data = handler(self)
+        if "image_style_id" not in self.model_fields_set:
+            data.pop("image_style_id", None)
+        return data
+
+
+class SceneImageInputDocument(_StoredStyle):
     chapter_id: str
     era: str
     place: str
@@ -52,7 +64,7 @@ class SceneImageJobDocument(BaseModel):
     failure: SceneImageFailure | None = None
 
 
-class PlaythroughSceneImagesDocument(BaseModel):
+class PlaythroughSceneImagesDocument(_StoredStyle):
     appearance: SceneAppearanceDocument
     current_entry_turn: SceneEntryTurn
     first_ready_image_id: str | None = None

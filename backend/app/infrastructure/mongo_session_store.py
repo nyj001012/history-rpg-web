@@ -1,5 +1,5 @@
 from asyncio import AbstractEventLoop, CancelledError, Lock, get_running_loop
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from secrets import token_urlsafe
@@ -13,7 +13,9 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from ..domain.chapter.config import ChapterConfig
 from ..domain.chapter.constants import CHAPTERS
+from ..domain.chapter.image_style import ChapterImageStyleSelection, ImageStyleId, Invalid, Unregistered, Valid
 from ..domain.documents import (
+    COLLECTION_CHAPTERS,
     COLLECTION_CLEAR_ENDINGS,
     COLLECTION_PLAY_LOGS,
     COLLECTION_PLAYTHROUGHS,
@@ -116,15 +118,36 @@ class MongoSessionStore:
     def __init__(
         self, database: AsyncDatabase, chapters: Mapping[str, ChapterConfig] = CHAPTERS,
         *, scene_images_enabled: bool = False,
+        style_available: Callable[[ImageStyleId], bool] | None = None,
     ) -> None:
         self._chapters = chapters
+        self._chapter_documents = database[COLLECTION_CHAPTERS]
         self._playthroughs = database[COLLECTION_PLAYTHROUGHS]
         self._play_logs = database[COLLECTION_PLAY_LOGS]
         self._clear_endings = database[COLLECTION_CLEAR_ENDINGS]
         self._scene_images_enabled = scene_images_enabled
+        self._style_available = style_available
+
+    @property
+    def scene_images_enabled(self) -> bool:
+        return self._scene_images_enabled
+
+    async def read_image_style(self, chapter_id: str) -> ChapterImageStyleSelection:
+        row = await self._chapter_documents.find_one(
+            {"chapter_id": chapter_id}, {"_id": 0, "image_style_id": 1},
+        )
+        if row is None:
+            return Unregistered()
+        if "image_style_id" not in row:
+            return Invalid("missing")
+        try:
+            return Valid(ImageStyleId(row["image_style_id"]))
+        except ValueError:
+            return Invalid("malformed")
 
     async def create(
-        self, chapter: ChapterConfig, opening: Opening | None = None, user_id: str = "anonymous"
+        self, chapter: ChapterConfig, opening: Opening | None = None, user_id: str = "anonymous",
+        *, image_style_id: ImageStyleId | None = None,
     ) -> GameSession:
         session = GameSession(token_urlsafe(32), chapter, opening)
         now = datetime.now(UTC)
@@ -134,13 +157,14 @@ class MongoSessionStore:
             opening_response = session.opening_response()
             job = Playthrough.confirm_scene(
                 session, 1, session.scene_id, opening_response.narrative,
-                appearance, self._scene_images_enabled,
+                appearance, self._scene_images_enabled, image_style_id,
             )
             image_state = PlaythroughSceneImagesDocument(
                 appearance=appearance,
                 current_entry_turn=1,
                 next_work_at=now if job.status == "queued" else None,
                 jobs={"1": job},
+                **({"image_style_id": image_style_id} if image_style_id is not None else {}),
             )
         playthrough = PlaythroughDocument(
             playthrough_id=session.session_id,
@@ -238,6 +262,14 @@ class MongoSessionStore:
         new_jobs = False
         if image_state is not None:
             entry = image_state.current_entry_turn
+            raw_style_id = (
+                image_state.image_style_id if "image_style_id" in image_state.model_fields_set
+                else session.chapter.image_style_id
+            )
+            style_id = ImageStyleId.parse(raw_style_id)
+            enabled = self._scene_images_enabled and style_id is not None and (
+                self._style_available is None or self._style_available(style_id)
+            )
             last_scene = playthrough.state["scene_id"]
             for record in records:
                 scene = record.response.scene_id
@@ -245,10 +277,10 @@ class MongoSessionStore:
                     entry = record.turn
                     job = Playthrough.confirm_scene(
                         session, entry, scene, record.response.narrative,
-                        image_state.appearance, self._scene_images_enabled,
+                        image_state.appearance, enabled, style_id if enabled else None,
                     )
                     changes[f"scene_images.jobs.{entry}"] = job.model_dump()
-                    new_jobs = True
+                    new_jobs = new_jobs or job.status == "queued"
                 last_scene = scene
             changes["scene_images.current_entry_turn"] = entry
         owner = playthrough.user_id if playthrough.user_id != "anonymous" else None

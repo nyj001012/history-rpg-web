@@ -41,6 +41,49 @@ async function serveImage(page: Page, id: string, turn: number) {
 
 test.use({ reducedMotion: 'reduce' });
 
+for (const { status, detail } of [
+  { status: 404, detail: '지원하지 않는 챕터입니다.' },
+  { status: 500, detail: '챕터 이미지 설정을 사용할 수 없습니다.' },
+  { status: 503, detail: '챕터 설정을 일시적으로 조회할 수 없습니다.' },
+]) {
+  test(`FE-92-01 시작 오류 ${status}의 상세 메시지를 표시한다`, async ({ page }) => {
+    await page.route('**/api/game/start', (route) => route.fulfill({ status, json: { detail } }));
+
+    await page.goto(chapterPath);
+    await confirmPersona(page);
+
+    await expect(page.getByRole('alert')).toContainText(detail);
+  });
+}
+
+test('FE-92-01 추가 챕터나 화풍 조회 없이 대기 중인 첫 장면 이미지를 표시한다', async ({ page }) => {
+  await page.clock.install();
+  const unexpectedRequests: string[] = [];
+  await page.route('**/*', (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/') || ['fetch', 'xhr'].includes(request.resourceType())) {
+      unexpectedRequests.push(`${request.method()} ${url.pathname}${url.search}`);
+      return route.abort();
+    }
+    return route.fallback();
+  });
+
+  await page.route(`**${statusPath(sessionId, 1)}`, (route) => route.fulfill({
+    json: { session_id: sessionId, scene_image: ready(sessionId, 1) },
+  }));
+  await serveImage(page, sessionId, 1);
+  await startGame(page, { scene_entry_turn: 1, scene_image: pending(1) });
+
+  await expect(generationStatus(page)).toBeVisible();
+  await page.clock.runFor(2_500);
+  const sceneImage = loaded(page, sessionId, 1);
+  await expect(sceneImage).toBeVisible();
+  await expect(sceneImage).toHaveJSProperty('naturalWidth', 1);
+  await expect(generationStatus(page)).toHaveCount(0);
+  expect(unexpectedRequests).toEqual([]);
+});
+
 for (const lateResult of ['ready', 'error']) {
   test(`FE-01 대기 중 행동하고 이전 장면의 늦은 ${lateResult} 응답을 무시한다`, async ({ page }) => {
     await page.clock.install({ time: new Date('2026-12-15T12:00:00Z') });
