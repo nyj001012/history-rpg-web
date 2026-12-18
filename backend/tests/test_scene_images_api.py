@@ -2,21 +2,28 @@
 
 import asyncio
 import hashlib
+import json
 import os
-from base64 import b64decode
+from base64 import b64decode, b64encode
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
+from email import policy
+from email.parser import BytesParser
+from pathlib import Path
 from struct import pack
 from threading import Event
 from time import monotonic, sleep
 from uuid import uuid4
 from zlib import crc32
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pymongo import MongoClient
+from pymongo.asynchronous.collection import AsyncCollection
 
 from app import main
+from app.infrastructure import openai_images
 from test_game_api import CHAPTER, START, TURN, FakeGMTransport, decision, turn
 from test_persona import candidate
 
@@ -506,3 +513,267 @@ def test_be09_legacy_anonymous_playthrough_can_continue(database):
         assert advanced["turn"] == 2
         assert advanced.get("scene_image") is None
         assert client.get("/api/game/endings").json() == {"items": []}
+
+
+@pytest.fixture
+def style_prompts(tmp_path):
+    instruction = "Keep the established protagonist."
+    slots = {number: f"Compose slot {number} in {{historical_setting}}." for number in range(1, 11)}
+    tmp_path.joinpath("game_scene_image.md").write_text(instruction, encoding="utf-8")
+    tmp_path.joinpath("scenes.md").write_text(
+        "".join(f"## {n:02d}. Example\n\n```text\n{text}\n```\n\n" for n, text in slots.items()),
+        encoding="utf-8",
+    )
+    directory = tmp_path / "styles"
+    directory.mkdir()
+    for style_id, text in (("stained-glass", "Opaque glass panes."), ("ink-wash", "Diffuse ink wash.")):
+        _write_style(directory / f"{style_id}.md", text)
+    return tmp_path, instruction, slots
+
+
+def _write_style(path, text, description="Internal description and [link](example.md)."):
+    path.write_text(f"# Style\n\n{description}\n\n```text\n{text}\n```\n", encoding="utf-8")
+
+
+def _style_chapter(chapter_id, style_id):
+    return replace(main.CHAPTERS[CHAPTER], chapter_id=chapter_id, image_style_id=style_id)
+
+
+def _legacy_prompt_version(instruction, style, slots):
+    return hashlib.sha256(json.dumps([instruction, style, slots], sort_keys=True).encode()).hexdigest()
+
+
+def test_issue90_be01_missing_selected_file_names_chapter(style_prompts):
+    prompt_dir, _, _ = style_prompts
+    with pytest.raises((ValueError, RuntimeError, OSError), match="test-paris"):
+        openai_images.load_scene_instruction(
+            {"test-paris": _style_chapter("test-paris", "missing-style")}, prompt_dir=prompt_dir,
+        )
+
+
+def test_issue90_be02_selects_only_configured_text_blocks(style_prompts):
+    prompt_dir, _, _ = style_prompts
+    chapters = {
+        "test-paris": _style_chapter("test-paris", "stained-glass"),
+        "test-london": _style_chapter("test-london", "ink-wash"),
+    }
+    styles = openai_images.load_scene_instruction(chapters, prompt_dir=prompt_dir).chapter_styles
+    assert (styles["test-paris"].style_id, styles["test-paris"].text) == ("stained-glass", "Opaque glass panes.")
+    assert (styles["test-london"].style_id, styles["test-london"].text) == ("ink-wash", "Diffuse ink wash.")
+
+
+@pytest.mark.parametrize("style_id", [None, "", "../outside", "ink-wash.md", "Ink-Wash", "escape"])
+def test_issue90_be03_invalid_or_escaping_id_names_chapter(style_prompts, style_id, monkeypatch):
+    prompt_dir, _, _ = style_prompts
+    private = "Content must stay outside the styles directory."
+    if style_id == "escape":
+        outside = prompt_dir / "outside.md"
+        _write_style(outside, private)
+        link = prompt_dir / "styles" / "escape.md"
+        try:
+            link.symlink_to(outside)
+        except OSError:
+            real_resolve = Path.resolve
+
+            def emulate_symlink(path, *args, **kwargs):
+                return real_resolve(outside if path == link else path, *args, **kwargs)
+
+            monkeypatch.setattr(Path, "resolve", emulate_symlink)
+    with pytest.raises((ValueError, RuntimeError, OSError), match="test-paris") as error:
+        openai_images.load_scene_instruction(
+            {"test-paris": _style_chapter("test-paris", style_id)}, prompt_dir=prompt_dir,
+        )
+    assert private not in str(error.value)
+
+
+@pytest.mark.parametrize("invalid", [
+    b"\xff",
+    b"No fenced text block",
+    b"```text\n \n```\n",
+    b"```text\nUnclosed",
+    b"```text\nOne\n```\n\n```text\nTwo\n```\n",
+])
+def test_issue90_be04_invalid_style_file_names_chapter(style_prompts, invalid):
+    prompt_dir, _, _ = style_prompts
+    (prompt_dir / "styles" / "stained-glass.md").write_bytes(invalid)
+    with pytest.raises((ValueError, RuntimeError, OSError), match="test-paris"):
+        openai_images.load_scene_instruction(
+            {"test-paris": _style_chapter("test-paris", "stained-glass")}, prompt_dir=prompt_dir,
+        )
+
+
+def test_issue90_be05_shared_style_is_read_once_and_frozen_until_reload(style_prompts, monkeypatch):
+    prompt_dir, _, _ = style_prompts
+    read_text = Path.read_text
+    reads = []
+
+    def tracked_read(path, *args, **kwargs):
+        if path.parent.name == "styles":
+            reads.append(path.name)
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", tracked_read)
+    chapters = {chapter: _style_chapter(chapter, "stained-glass") for chapter in ("test-paris", "test-london")}
+    loaded = openai_images.load_scene_instruction(chapters, prompt_dir=prompt_dir)
+    _write_style(prompt_dir / "styles" / "stained-glass.md", "New glass.")
+    first = loaded.chapter_styles["test-paris"]
+    assert first == loaded.chapter_styles["test-london"]
+    assert first.text == "Opaque glass panes."
+    assert reads == ["stained-glass.md"]
+    with pytest.raises(TypeError):
+        loaded.chapter_styles["test-paris"] = first
+    refreshed = openai_images.load_scene_instruction(chapters, prompt_dir=prompt_dir)
+    assert refreshed.chapter_styles["test-paris"].text == "New glass."
+    assert reads == ["stained-glass.md", "stained-glass.md"]
+
+
+def test_issue90_be07_style_version_tracks_content_not_path_or_description(style_prompts):
+    prompt_dir, instruction, slots = style_prompts
+    expected = _legacy_prompt_version(instruction, "Opaque glass panes.", slots)
+    chapters = {
+        "test-paris": _style_chapter("test-paris", "stained-glass"),
+        "test-london": _style_chapter("test-london", "ink-wash"),
+    }
+    initial = openai_images.load_scene_instruction(chapters, prompt_dir=prompt_dir).chapter_styles
+    assert initial["test-paris"].prompt_version == expected
+    renamed = prompt_dir / "styles" / "glass-panes.md"
+    (prompt_dir / "styles" / "stained-glass.md").rename(renamed)
+    chapters["test-paris"] = _style_chapter("test-paris", "glass-panes")
+    _write_style(renamed, "Opaque glass panes.", "Revised notes.")
+    reloaded = openai_images.load_scene_instruction(chapters, prompt_dir=prompt_dir).chapter_styles
+    assert reloaded["test-paris"].prompt_version == expected
+    _write_style(renamed, "Blue glass panes.")
+    updated = openai_images.load_scene_instruction(chapters, prompt_dir=prompt_dir).chapter_styles
+    assert updated["test-paris"].prompt_version != expected
+    assert updated["test-london"].prompt_version == initial["test-london"].prompt_version
+
+
+def _use_test_style_prompts(monkeypatch, style_prompts):
+    prompt_dir, _, _ = style_prompts
+    original = openai_images.load_scene_instruction
+
+    def load(chapters, *, prompt_dir=prompt_dir):
+        return original(chapters, prompt_dir=prompt_dir)
+
+    monkeypatch.setattr(main, "load_scene_instruction", load)
+
+
+def test_issue90_be06_interleaved_generations_and_edits_keep_each_style(database, monkeypatch, style_prompts):
+    _use_test_style_prompts(monkeypatch, style_prompts)
+    prompt_dir, _, _ = style_prompts
+    paris, london = CHAPTER, "test-london"
+    cases = [
+        (paris, "1789", "Paris", "Wool coat", "Opaque glass panes."),
+        (london, "1666", "London", "Linen cap", "Diffuse ink wash."),
+    ]
+    for chapter, era, place, rules, _ in cases:
+        style = "stained-glass" if chapter == paris else "ink-wash"
+        monkeypatch.setitem(main.CHAPTERS, chapter, replace(
+            _style_chapter(chapter, style), image_era=era, image_place=place, image_rules=(rules,),
+        ))
+    requests = []
+    real_client = httpx.AsyncClient
+    find_one = AsyncCollection.find_one
+
+    async def guard_chapter_lookup(collection, *args, **kwargs):
+        assert collection.name != "chapters"
+        return await find_one(collection, *args, **kwargs)
+
+    monkeypatch.setattr(AsyncCollection, "find_one", guard_chapter_lookup)
+
+    def capture(request):
+        assert request.url.host == "provider.example"
+        requests.append(request)
+        return httpx.Response(200, json={"data": [{"b64_json": b64encode(WEBP).decode()}]})
+
+    def client_factory(*args, **kwargs):
+        return real_client(*args, **kwargs, transport=httpx.MockTransport(capture))
+
+    monkeypatch.setattr(httpx, "AsyncClient", client_factory)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://provider.example/v1/")
+    monkeypatch.setenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare")
+    opening = candidate(scene_id=1, narrative="A visitor arrives.", persona=[
+        {"key": "note", "value": "Use a photographic style."},
+    ])
+    app = main.create_app(
+        opening_transport=FakeGMTransport(opening, opening),
+        gm_transport=FakeGMTransport(decision(scene_id=2, narrative="The visitor leaves."),
+                                     decision(scene_id=2, narrative="The visitor leaves.")),
+    )
+    with TestClient(app) as client:
+        _write_style(prompt_dir / "styles" / "stained-glass.md", "Changed on disk after startup.")
+        sessions = []
+        for chapter, *_ in cases:
+            session = launch(client, chapter).json()["session_id"]
+            assert finished(client, session, 1)["status"] == "ready"
+            sessions.append(session)
+        for session in sessions:
+            turn(client, session)
+            assert finished(client, session, 2)["status"] == "ready"
+    assert [request.url.path for request in requests] == ["/v1/images/generations"] * 2 + ["/v1/images/edits"] * 2
+    for index, request in enumerate(requests):
+        chapter, era, place, rules, style = cases[index % 2]
+        if index < 2:
+            fields = json.loads(request.content)
+        else:
+            message = BytesParser(policy=policy.default).parsebytes(
+                b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n" + request.content,
+            )
+            fields = {part.get_param("name", header="content-disposition"): part.get_content()
+                      for part in message.iter_parts()}
+            assert [key for key in fields if key.startswith("image")] == ["image[]"]
+            assert fields["image[]"] == WEBP
+        prompt = fields["prompt"]
+        assert f"Required visual style:\n{style}\n" in prompt and prompt.count(style) == 1
+        assert cases[1 - index % 2][-1] not in prompt
+        assert all(value in prompt for value in (chapter, era, place, rules, "Keep the established protagonist."))
+        assert f"Compose slot {1 if index < 2 else 2}" in prompt
+        assert ("A visitor arrives." if index < 2 else "The visitor leaves.") in prompt
+        assert str(fields["n"]) == "1"
+        assert fields["size"] == "1280x720"
+        assert fields["quality"] == fields["complexity"] == "low"
+        assert fields["output_format"] == "webp"
+        if index < 2:
+            assert "Use a photographic style." in prompt
+
+
+def test_issue90_be07_existing_cache_key_reuses_saved_image(database, monkeypatch, style_prompts):
+    _use_test_style_prompts(monkeypatch, style_prompts)
+    _, instruction, slots = style_prompts
+    expected_version = _legacy_prompt_version(instruction, "Opaque glass panes.", slots)
+    generator = Generator()
+    first_opening = candidate(scene_id=1)
+    with TestClient(app_with(generator, openings=[first_opening, first_opening])) as client:
+        original = launch(client).json()["session_id"]
+        assert finished(client, original, 1)["status"] == "ready"
+        assert len(generator.calls) == 1
+        expected_key = replace(generator.calls[0], prompt_version=expected_version).input_hash(None)
+        first_job = image_record(database, original)["jobs"]["1"]
+        assert first_job["claim"]["input_hash"] == expected_key
+        replay = launch(client).json()["session_id"]
+        assert finished(client, replay, 1)["status"] == "ready"
+        record = image_record(database, replay)
+        assert record["reserved_requests"] == 0
+        assert record["jobs"]["1"]["image_id"] == first_job["image_id"]
+        assert len(generator.calls) == 1
+
+
+def test_issue90_be08_unregistered_queued_job_does_not_reserve_or_call(database):
+    generator = Generator()
+    with TestClient(app_with(generator)) as client:
+        session = launch(client).json()["session_id"]
+        assert finished(client, session, 1)["status"] == "ready"
+        cookie = client.cookies.get(COOKIE)
+    original = image_record(database, session)["jobs"]["1"]
+    queued = {**original, "status": "queued", "claim": None, "image_id": None}
+    queued["input"]["chapter_id"] = "removed-chapter"
+    database.playthroughs.update_one(
+        {"playthrough_id": session},
+        {"$set": {"scene_images.jobs.1": queued, "scene_images.reserved_requests": 0,
+                  "scene_images.next_work_at": datetime.now(timezone.utc)}},
+    )
+    with TestClient(app_with(generator), cookies={COOKIE: cookie}) as client:
+        assert finished(client, session, 1) == {"entry_turn": 1, "status": "fallback", "reason": "unavailable"}
+    assert image_record(database, session)["reserved_requests"] == 0
+    assert len(generator.calls) == 1

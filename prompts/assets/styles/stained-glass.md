@@ -14,7 +14,7 @@
 
 ## 영문 스타일 프롬프트
 
-아래 블록 뒤에 [상황 슬롯별 영문 프롬프트](scenes.md) 하나를 붙이고 자리표시자를 채웁니다.
+아래 블록 뒤에 [상황 슬롯별 영문 프롬프트](../scenes.md) 하나를 붙이고 자리표시자를 채웁니다.
 
 ```text
 Angular, geometric 2D flat stained-glass vector illustration in a horizontal

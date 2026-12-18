@@ -3,6 +3,7 @@ import logging
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from ..config import SceneImageSettings
@@ -29,6 +30,9 @@ from ..schemas.scene_images import (
 
 _LOGGER = logging.getLogger(__name__)
 
+if TYPE_CHECKING:
+    from ..infrastructure.openai_images import SceneImageInstructions
+
 
 class SceneImageService:
     def __init__(
@@ -36,12 +40,12 @@ class SceneImageService:
         store: SceneImageStore,
         generator: SceneImageGenerator | None,
         settings: SceneImageSettings,
-        prompt_version: str,
+        instructions: "SceneImageInstructions",
     ) -> None:
         self.store = store
         self._generator = generator
         self._settings = settings
-        self._prompt_version = prompt_version
+        self._instructions = instructions
 
     async def run(self) -> None:
         while True:
@@ -64,14 +68,18 @@ class SceneImageService:
             return True
 
         chapter = CHAPTERS.get(work.job.input.chapter_id)
+        style = self._instructions.chapter_styles.get(work.job.input.chapter_id)
+        if chapter is None or style is None:
+            await self.store.complete_scene(work, now, failure="unavailable")
+            return True
         reference = (
             await self.store.load_image(work.owner_id, work.reference_id) if work.reference_id else None
         )
         request = SceneImageGenerationRequest(
             input=work.job.input,
             model=self._settings.model,
-            prompt_version=self._prompt_version,
-            image_rules=chapter.image_rules if chapter else (),
+            prompt_version=style.prompt_version,
+            image_rules=chapter.image_rules,
             reference_data=reference.data if reference else None,
             reference_media_type=reference.media_type if reference else None,
         )

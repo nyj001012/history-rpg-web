@@ -79,7 +79,7 @@ def create_app(
                 workers = ()
                 if mongo_client is not None:
                     image_settings = SceneImageSettings.from_environment()
-                    instruction, prompt_version = load_scene_instruction()
+                    instruction = load_scene_instruction(CHAPTERS)
                     generator = scene_image_generator
                     if generator is None and settings.api_key:
                         image_client = create_openai_compatible_client(
@@ -92,7 +92,7 @@ def create_app(
                         database, scene_images_enabled=generator is not None,
                     )
                     server.state.scene_images = SceneImageService(
-                        SceneImageStore(database), generator, image_settings, prompt_version,
+                        SceneImageStore(database), generator, image_settings, instruction,
                     )
                 turn = gm_transport
                 opening = opening_transport

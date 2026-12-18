@@ -1,6 +1,6 @@
 # 상황 슬롯별 에셋 프롬프트
 
-챕터마다 같은 10개 상황 슬롯을 사용합니다. [공통 화풍의 영문 스타일 블록](master_style.md)에 해당 슬롯의 영문 장면 프롬프트를 붙입니다. `{historical_setting}`에는 챕터의 시대와 장소를 넣습니다.
+챕터마다 같은 10개 상황 슬롯을 사용합니다. 선택한 화풍의 영문 스타일 블록에 해당 슬롯의 영문 장면 프롬프트를 붙입니다. 프랑스 대혁명은 [스테인드글라스 화풍](styles/stained-glass.md)을 사용합니다. `{historical_setting}`에는 챕터의 시대와 장소를 넣습니다.
 
 에셋 키 규칙은 `{chapter_id}_scene_{scene_id:02d}`입니다. `scene_id`는 1~10의 정수이며 두 자리로 표기합니다. 예를 들어 `ch1_revolution`의 에셋 키 범위는 `ch1_revolution_scene_01`부터 `ch1_revolution_scene_10`까지입니다.
 
