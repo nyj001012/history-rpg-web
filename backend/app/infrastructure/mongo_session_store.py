@@ -393,14 +393,20 @@ class MongoSessionStore:
         match = self._turn_commit_filter(session.session_id, previous_turn)
 
         if self._progress is not None:
-            history = await self._read_confirmed_logs(playthrough)
-            if [log.turn_number for log in history] != list(range(2, previous_turn + 1)):
-                raise ValueError("기존 확정 턴 이력이 연속되지 않습니다.")
-            changes["turn_history"] = [log.model_dump() for log in history] + logs
-            await self._commit_embedded_turn(playthrough, match, changes, now, new_jobs, owner)
+            await self._save_embedded_turns(playthrough, match, changes, logs, now, new_jobs, owner)
             return
 
         await self._commit_legacy_turn(session, logs, ending, match, changes, now, new_jobs)
+
+    async def _save_embedded_turns(
+        self, playthrough: PlaythroughDocument, match: dict[str, Any], changes: dict[str, Any],
+        logs: list[dict[str, Any]], now: datetime, new_jobs: bool, owner: str | None,
+    ) -> None:
+        history = await self._read_confirmed_logs(playthrough)
+        if [log.turn_number for log in history] != list(range(2, match["state.turn"] + 1)):
+            raise ValueError("기존 확정 턴 이력이 연속되지 않습니다.")
+        changes["turn_history"] = [log.model_dump() for log in history] + logs
+        await self._commit_embedded_turn(playthrough, match, changes, now, new_jobs, owner)
 
     def _prepare_turn_ending(
         self, session: GameSession, now: datetime, owner: str | None,
