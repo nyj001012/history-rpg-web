@@ -324,6 +324,17 @@ def test_be11_openapi_matches_merged_baseline():
     responses = public_contract["paths"][START]["post"]["responses"]
     for status in ("500", "503"):
         assert responses.pop(status)["content"]["application/json"]["schema"]["$ref"].endswith("/Error")
+    save_path = public_contract["paths"].pop("/api/game/save")
+    assert set(save_path["post"]["responses"]) == {"200", "404", "409", "422", "503"}
+    schemas = public_contract["schemas"]
+    assert schemas["TurnResponse"]["properties"].pop("save")["anyOf"]
+    schemas["TurnResponse"]["required"].remove("save")
+    for name in (
+        "AutomaticSaveFailed", "AutomaticSaved", "EndingArchiveFailed", "EndingArchived",
+        "ManualSaveRequest", "ManualSaveResponse", "ManualSaved", "SaveConflict",
+        "SaveFailed", "SaveNotAttempted", "SaveNotFound",
+    ):
+        del schemas[name]
     encoded_contract = json.dumps(public_contract, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     assert hashlib.sha256(encoded_contract.encode("utf-8")).hexdigest() == "70d953a000e04ccb48cfae9a2a991b1a7b1edb36a411e939a9a5e40a14468006"
 

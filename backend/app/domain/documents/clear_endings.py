@@ -4,6 +4,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .scene_images import SceneEntryTurn
+from .progress_saves import ProgressSnapshotDocument
 
 
 class ClearEndingDocument(BaseModel):
@@ -16,3 +17,4 @@ class ClearEndingDocument(BaseModel):
     cleared_at: datetime
     user_id: str | None = None
     ending_scene_entry_turn: SceneEntryTurn | None = None
+    snapshot: ProgressSnapshotDocument | None = None

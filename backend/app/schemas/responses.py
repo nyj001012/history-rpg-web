@@ -3,6 +3,7 @@ from typing import Literal, Self
 from pydantic import ConfigDict, Field, model_validator
 
 from .common import Choices, GameModel, NonEmptyText, SceneId, Tendency, TrustDelta
+from .game_save import TurnSaveOutcome
 from .persona import Persona, PlayerStats, Score
 from .scene_images import SceneEntryTurn, SceneImageStatus
 
@@ -61,11 +62,15 @@ class RecordedTurn(PlayerResponse):
     choices: Choices
 
 
-class TurnResponse(RecordedTurn):
+class GameTurn(RecordedTurn):
     report: PlayerStatusReport
     scene_entry_turn: SceneEntryTurn | None = None
     scene_image: SceneImageStatus | None = None
     ending_scene_entry_turn: SceneEntryTurn | None = None
+
+
+class TurnResponse(GameTurn):
+    save: TurnSaveOutcome
 
 
 class Error(GameModel):
