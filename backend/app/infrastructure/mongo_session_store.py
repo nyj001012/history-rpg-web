@@ -8,7 +8,7 @@ from secrets import token_urlsafe
 from typing import Any
 from weakref import WeakKeyDictionary, WeakValueDictionary
 
-from bson import ObjectId
+from bson import BSON, ObjectId
 from pydantic import TypeAdapter
 from pymongo import ASCENDING
 from pymongo.asynchronous.database import AsyncDatabase
@@ -196,6 +196,10 @@ class MongoSessionStore:
         for field in ("run_order", "saved_turn"):
             if document[field] is None:
                 del document[field]
+        if self._progress is None:
+            document.pop("turn_history")
+        else:
+            document["turn_history"] = []
         await self._playthroughs.insert_one(document)
         return session
 
@@ -239,12 +243,8 @@ class MongoSessionStore:
             raise SessionNotFound
         if row["state"]["turn"] != session.turn or row["chapter_id"] != session.chapter.chapter_id:
             raise ValueError("저장할 회차의 확정 상태가 다릅니다.")
-        logs = await self._play_logs.find({
-            "playthrough_id": session.session_id, "turn_number": {"$gte": 2, "$lte": session.turn},
-        }).sort("turn_number", ASCENDING).to_list()
-        if any(log["chapter_id"] != session.chapter.chapter_id for log in logs):
-            raise ValueError("저장할 로그의 챕터가 다릅니다.")
-        history = [_turn_record(PlayLogDocument.model_validate(log)) for log in logs]
+        logs = await self._read_confirmed_logs(PlaythroughDocument.model_validate(row))
+        history = [_turn_record(log) for log in logs]
         jobs = (row.get("scene_images") or {}).get("jobs", {})
         candidates = {
             int(entry): job["image_id"] for entry, job in jobs.items()
@@ -335,6 +335,18 @@ class MongoSessionStore:
             except Exception:
                 _LOGGER.warning("엔딩 보관 재처리 실패")
 
+    async def _read_confirmed_logs(self, playthrough: PlaythroughDocument) -> list[PlayLogDocument]:
+        if playthrough.turn_history is not None:
+            return playthrough.turn_history
+        rows = await self._play_logs.find({
+            "playthrough_id": playthrough.playthrough_id,
+            "turn_number": {"$gte": 2, "$lte": playthrough.state["turn"]},
+        }).sort("turn_number", ASCENDING).to_list()
+        logs = [PlayLogDocument.model_validate(row) for row in rows]
+        if any(log.chapter_id != playthrough.chapter_id for log in logs):
+            raise ValueError("저장할 로그의 챕터가 다릅니다.")
+        return logs
+
     async def _restore(self, playthrough: PlaythroughDocument) -> GameSession:
         session = GameSession(
             playthrough.playthrough_id,
@@ -354,18 +366,7 @@ class MongoSessionStore:
         if playthrough.scene_images is not None:
             session.scene_entry_turn = playthrough.scene_images.current_entry_turn
         session.ending = playthrough.state["ending"]
-        logs = await (
-            self._play_logs.find(
-                {
-                    "playthrough_id": session.session_id,
-                    "turn_number": {"$gte": 2, "$lte": session.turn},
-                }
-            )
-            .sort("turn_number", ASCENDING)
-            .limit(19)
-            .to_list()
-        )
-        records = [_turn_record(PlayLogDocument.model_validate(log)) for log in logs]
+        records = [_turn_record(log) for log in await self._read_confirmed_logs(playthrough)]
         opening = session.first_scene.report if isinstance(session.first_scene, StartResponse) else None
         session.restore_reports(opening, [
             ReportRecord(
@@ -383,10 +384,7 @@ class MongoSessionStore:
     ) -> None:
         now = datetime.now(UTC)
         state = _session_state(session)
-        logs = [
-            {"_id": ObjectId(), **_play_log(record, now).model_dump()}
-            for record in records
-        ]
+        logs = [_play_log(record, now).model_dump() for record in records]
         changes: dict[str, Any] = {"state": state, "updated_at": now}
         image_state = playthrough.scene_images
         entry = None
@@ -421,32 +419,33 @@ class MongoSessionStore:
             if self._progress is not None and owner is not None:
                 changes["pending_ending_archive"] = session.turn
 
+        match = {"playthrough_id": session.session_id, "state.turn": previous_turn}
+        if self._progress is not None:
+            history = await self._read_confirmed_logs(playthrough)
+            if [log.turn_number for log in history] != list(range(2, previous_turn + 1)):
+                raise ValueError("기존 확정 턴 이력이 연속되지 않습니다.")
+            changes["turn_history"] = [log.model_dump() for log in history] + logs
+            await self._commit_embedded_turn(playthrough, match, changes, now, new_jobs, owner)
+            return
+
+        logs = [{"_id": ObjectId(), **log} for log in logs]
         pending_ending_id = None
         state_write_uncertain = False
         try:
             await self._play_logs.insert_many(logs)
-            if ending is not None and self._progress is None:
+            if ending is not None:
                 pending_ending_id = ending["_id"]
                 await self._clear_endings.insert_one(ending)
 
-            # Advance the committed turn only after both dependent writes succeed.
             state_write_uncertain = True
-            match = {"playthrough_id": session.session_id, "state.turn": previous_turn}
             update = make_scene_update(changes, now) if new_jobs else {"$set": changes}
-            if self._progress is not None and owner is not None:
-                committed = await self._progress.commit_turn(owner, session.chapter.chapter_id, match, update)
-            else:
-                committed = bool((await self._playthroughs.update_one(match, update)).matched_count)
+            committed = bool((await self._playthroughs.update_one(match, update)).matched_count)
             state_write_uncertain = False
             if not committed:
                 raise RuntimeError("The stored session changed while saving the turn")
         except (Exception, CancelledError) as error:
             if state_write_uncertain:
                 try:
-                    if self._progress is not None and owner is not None and await self._progress.pending_turn(
-                        owner, session.chapter.chapter_id, session.session_id,
-                    ):
-                        raise error
                     committed = await self._playthroughs.find_one(
                         {
                             "playthrough_id": session.session_id,
@@ -455,8 +454,6 @@ class MongoSessionStore:
                         {"_id": 1},
                     )
                 except Exception as read_error:
-                    if read_error is error:
-                        raise
                     error.add_note(f"Could not confirm the saved turn: {read_error}")
                     raise error from read_error
                 if committed is not None:
@@ -467,6 +464,28 @@ class MongoSessionStore:
                 [log["_id"] for log in logs], pending_ending_id, error
             )
             raise
+
+    async def _commit_embedded_turn(
+        self, playthrough: PlaythroughDocument, match: dict[str, Any], changes: dict[str, Any],
+        now: datetime, new_jobs: bool, owner: str | None,
+    ) -> None:
+        candidate = playthrough.model_dump()
+        for name, value in changes.items():
+            parent = candidate
+            parts = name.split(".")
+            for part in parts[:-1]:
+                parent = parent[part]
+            parent[parts[-1]] = value
+        if len(BSON.encode(candidate)) >= 16 * 1024 * 1024:
+            raise ValueError("회차 이력이 MongoDB 문서 크기 제한을 초과합니다.")
+        update = make_scene_update(changes, now) if new_jobs else {"$set": changes}
+        if owner is None:
+            committed = bool((await self._playthroughs.update_one(match, update)).matched_count)
+        else:
+            assert self._progress is not None
+            committed = await self._progress.commit_turn(owner, playthrough.chapter_id, match, update)
+        if not committed:
+            raise RuntimeError("The stored session changed while saving the turn")
 
     @staticmethod
     def _ending_document(

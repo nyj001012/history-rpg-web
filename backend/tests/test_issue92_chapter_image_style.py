@@ -343,7 +343,9 @@ def test_be_92_07_only_committed_scene_transitions_enqueue_work(database, prompt
             assert rejected.status_code == 500
         assert len(failures) == 1
         assert image_record(database, session) == previous
-        assert database.play_logs.count_documents({"playthrough_id": session, "turn": 3}) == 0
+        assert [log["turn_number"] for log in database.playthroughs.find_one(
+            {"playthrough_id": session},
+        )["turn_history"]] == [2]
         assert turn(client, session, "이동한다")["scene_entry_turn"] == 3
         assert finished(client, session, 3)["status"] == "ready"
         terminal = turn(client, session)
