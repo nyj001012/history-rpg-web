@@ -744,7 +744,7 @@ def test_be_94_11_lost_archive_ack_with_different_snapshot_cannot_remove_progres
         assert len(gm.calls) == 1
 
 
-def test_be_94_03_be_94_12_legacy_originals_and_read_contract(database):
+def test_be_94_03_be_94_12_previous_save_records_and_read_contract(database):
     database.chapters.insert_one({"chapter_id": CHAPTER, "image_style_id": "stained-glass"})
     app = app_with(Generator(), turns=[decision(scene_id=1), decision(scene_id=1, ending="test_ending")])
     with TestClient(app) as client:
@@ -758,14 +758,14 @@ def test_be_94_03_be_94_12_legacy_originals_and_read_contract(database):
         second = turn(client, session)
         assert second["save"] == NOT_ATTEMPTED
         key = run_key(opening)
-        legacy_history = database.playthroughs.find_one(key)["turn_history"]
-        database.play_logs.insert_many(legacy_history)
+        previous_turn_history = database.playthroughs.find_one(key)["turn_history"]
+        database.play_logs.insert_many(previous_turn_history)
         database.playthroughs.update_one(key, {"$unset": {"run_order": "", "turn_history": ""}})
         database.play_logs.update_one(key, {"$unset": {"payload.report": ""}})
-        legacy_log = database.play_logs.find_one(key)
+        previous_turn_log = database.play_logs.find_one(key)
         final = turn(client, session)
         assert final["report"]["stats"] == final["stats"]
-        assert database.play_logs.find_one(key) == legacy_log
+        assert database.play_logs.find_one(key) == previous_turn_log
         listed = client.get(ENDINGS)
         assert listed.status_code == 200
         assert [item["session_id"] for item in listed.json()["items"]] == [session]
@@ -774,11 +774,11 @@ def test_be_94_03_be_94_12_legacy_originals_and_read_contract(database):
         assert status(client, session, 1) == ready
         assert client.get(f"{path(session, 1)}/content").content == image.content
 
-        legacy = launch(client).json()
-        database.playthroughs.update_one(run_key(legacy), {
+        previous_run = launch(client).json()
+        database.playthroughs.update_one(run_key(previous_run), {
             "$set": {"user_id": "anonymous"}, "$unset": {"run_order": ""},
         })
-        rejected(save(client, legacy), 404, "session_not_found")
+        rejected(save(client, previous_run), 404, "session_not_found")
         assert database.progress_saves.count_documents({"user_id": "anonymous"}) == 0
 
 
@@ -852,7 +852,7 @@ def test_be_94_10_helped_turn_preserves_log_after_following_turn(database, monke
         assert [entry["player_input"] for entry in history] == ["첫 행동", "둘째 행동", None]
 
 
-def test_be_96_legacy_turn_recovers_with_unconfirmed_log(database):
+def test_be_96_turn_in_separate_collection_recovers_with_unconfirmed_log(database):
     gm = FakeGMTransport(decision(scene_id=1), decision(scene_id=2))
     with TestClient(main.create_app(gm_transport=gm)) as client:
         opening = start(client)
