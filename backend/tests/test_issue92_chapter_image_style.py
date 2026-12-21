@@ -330,9 +330,9 @@ def test_be_92_07_only_committed_scene_transitions_enqueue_work(database, prompt
         failures = []
 
         async def fail_confirmation(collection, query, update, *args, **kwargs):
-            # The previous job is complete, so the only write to this
-            # playthrough during the request is the turn confirmation.
-            if collection.name == "playthroughs" and query.get("playthrough_id") == session:
+            updates = update if isinstance(update, list) else [update]
+            confirms_turn = any("state" in stage.get("$set", {}) for stage in updates)
+            if collection.name == "playthroughs" and query.get("playthrough_id") == session and confirms_turn:
                 failures.append(query)
                 raise OperationFailure("Simulated failure before confirmation")
             return await original(collection, query, update, *args, **kwargs)

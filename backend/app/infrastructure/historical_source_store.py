@@ -7,6 +7,12 @@ class HistoricalSourceStore:
     def __init__(self, database: AsyncDatabase):
         self.collection = database[COLLECTION_HISTORICAL_SOURCES]
 
+    async def read_part_order(self, chapter_id: str) -> tuple[str, ...]:
+        rows = await self.collection.find(
+            {"chapter_id": chapter_id}, {"_id": 0, "source_id": 1},
+        ).sort("sequence", 1).to_list()
+        return tuple(row["source_id"] for row in rows)
+
     async def find_for_turn(
         self, chapter_id: str, turn: int, max_turn: int, limit: int = 3
     ) -> tuple[HistoricalSourceDocument, ...]:

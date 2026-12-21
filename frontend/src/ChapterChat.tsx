@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, use
 import { motion, useAnimationControls } from 'framer-motion';
 import { SceneImageCard } from './SceneImageCard';
 import { PersonaSetup } from './Protagonist';
-import { GameApiError, startGame, submitTurn, type PlayerStatusReport, type StartResponse, type TurnResponse } from './api/gameApi';
+import { GameApiError, saveGame, startGame, submitTurn, type PlayerStatusReport, type StartResponse, type TurnResponse } from './api/gameApi';
 import { GameHeader, ReportIcon, useGameTextSize } from './EndingArchive.tsx';
 
 function InfluenceIcon() {
@@ -557,6 +557,9 @@ function gameErrorMessage(error: unknown) {
 
 function useBackendGame(chapterId: string | undefined, setting: string | undefined) {
   const [game, setGame] = useState(startingGame);
+  const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState('');
+  const [savedPosition, setSavedPosition] = useState<{ sessionId: string; turn: number } | null>(null);
   const request = useRef<AbortController | null>(null);
 
   const start = useCallback(async (personaInput: string | null) => {
@@ -594,12 +597,48 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
 
   const { session } = game;
   const ending = session && 'ending' in session ? session.ending : null;
-  const canSubmit = session !== null && ending === null && game.phase === 'ready';
+  const canSubmit = session !== null && ending === null && game.phase === 'ready' && !saving;
+  const alreadySaved = session !== null && savedPosition?.sessionId === session.session_id &&
+    savedPosition.turn === session.turn;
+  const canSave = canSubmit && !alreadySaved;
+
+  async function save() {
+    if (!canSave || !session || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setSaving(true);
+    setSaveNotice('');
+    try {
+      const response = await saveGame({ session_id: session.session_id, turn: session.turn }, controller.signal);
+      if (response.session_id !== session.session_id || response.turn !== session.turn) {
+        throw new GameApiError('저장 응답의 회차나 턴이 일치하지 않습니다.');
+      }
+      if (request.current === controller) {
+        setSavedPosition({ sessionId: session.session_id, turn: session.turn });
+        setSaveNotice('저장했습니다.');
+      }
+    } catch (error) {
+      if (request.current !== controller) return;
+      const detail = error instanceof GameApiError ? error.message : '';
+      const messages: Record<string, string> = {
+        turn_mismatch: '저장할 턴이 현재 턴과 일치하지 않습니다.',
+        session_ended: '종료된 회차는 저장할 수 없습니다.',
+        save_superseded: '새로운 회차가 저장되어 이 회차는 저장할 수 없습니다.',
+      };
+      setSaveNotice(messages[detail] ?? '저장에 실패했습니다.');
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setSaving(false);
+      }
+    }
+  }
 
   async function play(action: string) {
     if (!canSubmit || !session || request.current) return;
     const controller = new AbortController();
     request.current = controller;
+    setSaveNotice('');
     setGame((current) => ({
       ...current,
       log: current.failure?.action === action ? current.log : [...current.log, { kind: 'player', text: action }],
@@ -612,6 +651,11 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
       if (request.current !== controller) return;
       if (response.session_id !== session.session_id || response.turn <= session.turn) {
         throw new GameApiError('현재 회차와 턴이 일치하지 않습니다. 다시 시도해 주세요.');
+      }
+      if (response.save?.status === 'saved') {
+        setSavedPosition({ sessionId: response.session_id, turn: response.turn });
+      } else if (response.save?.status === 'failed') {
+        setSaveNotice(response.save.operation === 'automatic' ? '자동 저장에 실패했습니다.' : response.save.stage === 'cleanup' ? '엔딩 보관은 완료됐지만 진행 저장 정리에 실패했습니다.' : '엔딩 보관에 실패했습니다.');
       }
       const entries: ChatEntry[] = [{ kind: 'narrative', text: response.narrative }];
       if (response.trust_delta !== 0) {
@@ -636,7 +680,17 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
     }
   }
 
-  return { ...game, ending, canSubmit, start, play, reset: () => setGame(startingGame) };
+  return {
+    ...game, ending, canSubmit, canSave, alreadySaved, saving, saveNotice, save, start, play,
+    reset: () => {
+      request.current?.abort();
+      request.current = null;
+      setSaving(false);
+      setSaveNotice('');
+      setSavedPosition(null);
+      setGame(startingGame);
+    },
+  };
 }
 
 function ChatLogEntry({ entry, reduceMotion }: { entry: ChatEntry; reduceMotion: boolean }) {
@@ -876,6 +930,11 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
             onToggleDashboard={() => setShowDashboard((previous) => !previous)}
           />}
           {game.session && (
+            <button type="button" className="chat-game-button" disabled={!game.canSave} onClick={() => void game.save()}>
+              {game.alreadySaved ? '저장됨' : '저장'}
+            </button>
+          )}
+          {game.session && (
             <button
               type="button"
               className="chat-mobile-stats report-toggle"
@@ -914,6 +973,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
         </div>
 
         <form className="chat-composer" onSubmit={submitAction}>
+          {game.saveNotice && <p className="chat-game-status" role="status">{game.saveNotice}</p>}
           {usesBackend && game.phase === 'submitting' && <p className="chat-game-status" role="status">턴 응답을 기다리는 중입니다.</p>}
           {game.failure && (
             <div className="chat-game-error">
@@ -961,7 +1021,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
               rows={1}
               value={draft}
               disabled={inputDisabled}
-              readOnly={usesBackend && game.phase === 'submitting'}
+              readOnly={usesBackend && (game.phase === 'submitting' || game.saving)}
               aria-invalid={inputTooLong || undefined}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={handleComposerKey}

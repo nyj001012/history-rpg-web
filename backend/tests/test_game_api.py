@@ -14,9 +14,9 @@ START = '/api/game/start'
 TURN = '/api/game/turn'
 
 
-def without_scene_image_fields(response):
-    image_fields = {'scene_entry_turn', 'scene_image', 'ending_scene_entry_turn'}
-    return {key: value for key, value in response.items() if key not in image_fields}
+def original_game_fields(response):
+    additions = {'scene_entry_turn', 'scene_image', 'ending_scene_entry_turn', 'save'}
+    return {key: value for key, value in response.items() if key not in additions}
 
 
 def decision(**overrides):
@@ -70,7 +70,7 @@ def test_be_01_start_and_first_turn(publish_assets):
         assert len(opening['choices']) <= 4
         assert all(type(choice) is str for choice in opening['choices'])
         assert opening['persona']
-        assert without_scene_image_fields(opening) == {
+        assert original_game_fields(opening) == {
             'report': expected_report(opening),
             'persona': opening['persona'],
             'stats': dict(trust=50, wealth=35, influence=35),
@@ -86,7 +86,7 @@ def test_be_01_start_and_first_turn(publish_assets):
         action = '광장을 둘러본다'
         response = turn(client, session_id, action)
 
-    assert without_scene_image_fields(response) == {
+    assert original_game_fields(response) == {
         **result,
         'report': expected_report(response, 'radical', 50, '급진형'),
         'persona': opening['persona'],
@@ -125,7 +125,7 @@ def test_be_02_transient_errors_fall_back_after_three_calls(error, publish_asset
         assert gm.calls[0][1]['turn'] == 1
         assert gm.calls[0][1]['recent_history'] == []
         assert isinstance(response['narrative'], str) and response['narrative'].strip()
-        assert without_scene_image_fields(response) == {
+        assert original_game_fields(response) == {
             'report': expected_report(response),
             'persona': opening['persona'],
             'stats': dict(trust=50, wealth=35, influence=35),

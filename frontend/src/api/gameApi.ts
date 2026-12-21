@@ -1,5 +1,8 @@
 export type StartRequest = { chapter_id: string; persona_input?: string | null };
 export type TurnRequest = { session_id: string; player_input: string };
+export type ManualSaveRequest = { session_id: string; turn: number };
+export type ManualSaveResponse = ManualSaveRequest & { save: { status: 'saved'; operation: 'manual' } };
+export type TurnSave = { status: 'not_attempted' } | { status: 'saved'; operation: 'automatic' } | { status: 'archived'; operation: 'ending' } | { status: 'failed'; operation: 'automatic' | 'ending'; stage: string };
 
 type SceneId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
@@ -39,6 +42,7 @@ export type TurnResponse = GameResponse & {
   tendency: Tendency;
   trust_delta: number;
   ending: string | null;
+  save?: TurnSave;
 };
 
 export class GameApiError extends Error {
@@ -53,7 +57,7 @@ export class GameApiError extends Error {
 
 async function postGame<ResponseBody>(
   path: string,
-  body: StartRequest | TurnRequest,
+  body: StartRequest | TurnRequest | ManualSaveRequest,
   signal?: AbortSignal,
 ): Promise<ResponseBody> {
   let response: Response;
@@ -88,4 +92,8 @@ export function startGame(
 
 export function submitTurn(sessionId: string, playerInput: string, signal?: AbortSignal): Promise<TurnResponse> {
   return postGame('/api/game/turn', { session_id: sessionId, player_input: playerInput }, signal);
+}
+
+export function saveGame(request: ManualSaveRequest, signal?: AbortSignal): Promise<ManualSaveResponse> {
+  return postGame('/api/game/save', request, signal);
 }

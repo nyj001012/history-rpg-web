@@ -13,6 +13,12 @@ from ..domain.documents import (
 
 
 _COLLECTION_INDEXES = {
+    "progress_saves": [
+        IndexModel(
+            [("user_id", ASCENDING), ("chapter_id", ASCENDING)], unique=True,
+            partialFilterExpression={"user_id": {"$type": "string"}, "chapter_id": {"$type": "string"}},
+        ),
+    ],
     COLLECTION_USERS: [
         IndexModel([("user_id", ASCENDING)], unique=True),
         IndexModel(
@@ -35,6 +41,10 @@ _COLLECTION_INDEXES = {
         IndexModel(
             [("scene_images.next_work_at", ASCENDING)],
             partialFilterExpression={"scene_images.next_work_at": {"$type": "date"}},
+        ),
+        IndexModel(
+            [("ending_archive_retry_at", ASCENDING)],
+            partialFilterExpression={"pending_ending_archive": {"$exists": True}},
         ),
     ],
     COLLECTION_PLAY_LOGS: [

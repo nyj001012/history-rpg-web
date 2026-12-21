@@ -1,12 +1,13 @@
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import InitVar, dataclass, field
 
 from ...schemas.common import Tendency
 from ...schemas.gm import GMDecision
 from ...schemas.persona import InitialStats, Opening, Persona, PersonaAttribute, PlayerStats
-from ...schemas.responses import PlayerStatusReport, RecordedStart, RecordedTurn, StartResponse, TurnResponse
+from ...schemas.responses import PlayerStatusReport, RecordedStart, RecordedTurn, StartResponse, GameTurn
 from ..chapter.config import ChapterConfig
+from ..documents.progress_saves import HistoryEntryDocument, ProgressSnapshotDocument
 from .constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
 from .exceptions import SessionEnded
 from .scene_assets import build_asset_key as build_asset_key
@@ -53,6 +54,7 @@ class GameSession:
     reports: dict[int, PlayerStatusReport] = field(init=False, default_factory=dict)
     _count: int = field(init=False, default=0)
     _weighted_sum: int = field(init=False, default=0)
+    confirmed_history: list[TurnRecord] = field(init=False, default_factory=list)
     recent_history: deque[TurnRecord] = field(
         init=False, default_factory=lambda: deque(maxlen=4)
     )
@@ -124,9 +126,46 @@ class GameSession:
             madness_score=score, player_type=kind, npc_reaction=reaction,
         )
 
+    def snapshot(
+        self, confirmed_turn: int, history: Sequence[TurnRecord],
+        image_ids: Mapping[int, str] | None = None,
+    ) -> ProgressSnapshotDocument:
+        if self.first_scene is None or confirmed_turn != self.turn:
+            raise ValueError("저장할 확정 상태가 없습니다.")
+        if [item.turn for item in history] != list(range(2, confirmed_turn + 1)):
+            raise ValueError("저장할 진행 이력이 연속되지 않습니다.")
+        responses = [self.first_scene, *(item.response for item in history)]
+        actions = [*(item.player_input for item in history), None]
+        entries = []
+        entry_turn = 1
+        previous_scene = self.first_scene.scene_id
+        for response, action in zip(responses, actions, strict=True):
+            if response.scene_id != previous_scene:
+                entry_turn = response.turn
+            entries.append(HistoryEntryDocument(
+                turn=response.turn, scene_id=response.scene_id, narrative=response.narrative,
+                choices=response.choices, player_input=action, scene_entry_turn=entry_turn,
+                image_id=(image_ids or {}).get(entry_turn),
+            ))
+            previous_scene = response.scene_id
+        return ProgressSnapshotDocument(
+            chapter_id=self.chapter.chapter_id, session_id=self.session_id, turn=self.turn,
+            scene_id=self.scene_id, persona=self.persona, stats=self.stats,
+            report=self.reports.get(self.turn), current_trust=self.current_trust,
+            is_ended=self.ending is not None, ending=self.ending, history=entries,
+        ).model_copy(deep=True)
+
+    def ends_part(self, previous_turn: int, previous_scene: int, sources: Sequence[str]) -> bool:
+        if not sources or previous_scene == self.scene_id:
+            return False
+        steps = max(1, self.chapter.max_turn - 1)
+        previous = round((previous_turn - 1) * (len(sources) - 1) / steps)
+        current = round((self.turn - 1) * (len(sources) - 1) / steps)
+        return current > previous and sources[current] != sources[previous]
+
     def apply_decision(
         self, player_input: str, decision: GMDecision, *, is_fallback: bool = False
-    ) -> TurnResponse:
+    ) -> GameTurn:
         self.require_active()
         turn = self.turn + 1
         trust = max(0, min(self.chapter.max_trust, self.current_trust + decision.trust_delta))
@@ -143,7 +182,7 @@ class GameSession:
         )
         latest = None if is_fallback else decision.tendency
         self._accumulate(latest)
-        response = TurnResponse(
+        response = GameTurn(
             report=self._report(stats, latest, None if is_fallback else decision.npc_reaction),
             session_id=self.session_id,
             chapter_id=self.chapter.chapter_id,
@@ -170,5 +209,7 @@ class GameSession:
             self.scene_entry_turn = response.turn
         self.scene_id = response.scene_id
         self.ending = ending
-        self.recent_history.append(TurnRecord(turn, player_input, response))
+        record = TurnRecord(turn, player_input, response)
+        self.recent_history.append(record)
+        self.confirmed_history.append(record)
         return response

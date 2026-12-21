@@ -11,6 +11,7 @@ from .application.chapter_image_style import (
     ChapterNotRegistered,
     resolve_start_image_style,
 )
+from .application.game_save import after_turn_confirmed, save_confirmed_turn
 from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
 from .application.opening import get_opening
 from .application.scene_image_service import SceneImageService
@@ -37,8 +38,9 @@ from .infrastructure.session_store import SessionStore
 from .infrastructure.scene_image_store import SceneImageStore
 from .logger import configure_logging
 from .scene_image_routes import GUEST_COOKIE, router as scene_image_router
+from .schemas.game_save import ManualSaved, ManualSaveRequest, ManualSaveResponse, SaveConflict, SaveFailed, SaveNotFound
 from .schemas.requests import StartRequest, TurnRequest
-from .schemas.responses import Error, StartResponse, TurnResponse
+from .schemas.responses import TurnResponse, Error, StartResponse
 from .schemas.scene_images import SceneImageFallback, SceneImageStatus
 
 
@@ -95,7 +97,7 @@ def create_app(
                         generator = OpenAISceneImageGenerator(image_client, instruction)
                     server.state.scene_image_instructions = instruction
                     server.state.game_sessions = MongoSessionStore(
-                        database, scene_images_enabled=generator is not None,
+                        database, scene_images_enabled=generator is not None, enable_progress_saves=True,
                         style_available=lambda style_id: instruction.style_for(style_id) is not None,
                     )
                     server.state.scene_images = SceneImageService(
@@ -121,6 +123,7 @@ def create_app(
                     workers = tuple(
                         asyncio.create_task(server.state.scene_images.run()) for _ in range(2)
                     )
+                    workers += (asyncio.create_task(server.state.game_sessions.retry_ending_archives()),)
                 try:
                     yield
                 finally:
@@ -174,19 +177,18 @@ def create_app(
             chapter, body.persona_input, request.app.state.opening_provider
         )
         service: SceneImageService | None = request.app.state.scene_images
-        owner_id = None
+        guest = request.cookies.get(GUEST_COOKIE)
+        owner_id = await service.store.find_guest(guest) if service else store.find_guest(guest)
+        if owner_id is None:
+            owner_id, token = await service.store.create_guest() if service else store.create_guest()
+            response.set_cookie(
+                GUEST_COOKIE, token, max_age=31536000, path="/", httponly=True,
+                samesite="lax", secure=request.url.scheme == "https",
+            )
         if isinstance(store, MongoSessionStore):
-            assert service is not None
-            owner_id = await service.store.find_guest(request.cookies.get(GUEST_COOKIE))
-            if owner_id is None:
-                owner_id, token = await service.store.create_guest()
-                response.set_cookie(
-                    GUEST_COOKIE, token, max_age=31536000, path="/", httponly=True,
-                    samesite="lax", secure=request.url.scheme == "https",
-                )
             session = await store.create(chapter, opening, user_id=owner_id, image_style_id=image_style_id)
         else:
-            session = store.create(chapter, opening)
+            session = store.create(chapter, opening, user_id=owner_id)
         scene_image: SceneImageStatus = SceneImageFallback(entry_turn=1, reason="unavailable")
         if service is not None and owner_id is not None:
             key = SceneImageKeyDocument(session_id=session.session_id, entry_turn=1)
@@ -194,6 +196,37 @@ def create_app(
         return session.opening_response().model_copy(update={
             "scene_entry_turn": 1, "scene_image": scene_image,
         })
+
+    @server.post(
+        "/api/game/save",
+        response_model=ManualSaveResponse,
+        responses={404: {"model": SaveNotFound}, 409: {"model": SaveConflict}, 503: {"model": SaveFailed}},
+        operation_id="saveGame",
+    )
+    async def save_game(body: ManualSaveRequest, request: Request) -> ManualSaveResponse:
+        store = request.app.state.game_sessions
+        service = request.app.state.scene_images
+        guest = request.cookies.get(GUEST_COOKIE)
+        try:
+            owner_id = await service.store.find_guest(guest) if service else store.find_guest(guest)
+            if owner_id is None:
+                raise SessionNotFound
+            async with store.locked(
+                body.session_id, owner_id=owner_id, enforce_owner=True, owned_only=True,
+            ) as session:
+                outcome = await save_confirmed_turn(store, owner_id, session, body.turn)
+        except SessionNotFound:
+            outcome = "session_not_found"
+        except PyMongoError:
+            outcome = "save_failed"
+        if outcome == "saved":
+            return ManualSaveResponse(session_id=body.session_id, turn=body.turn, save=ManualSaved())
+        status = {
+            "session_not_found": 404, "session_ended": 409,
+            "turn_mismatch": 409, "save_superseded": 409,
+        }.get(outcome, 503)
+        _LOGGER.warning("수동 저장 실패 (%s)", outcome)
+        raise HTTPException(status_code=status, detail=outcome if status != 503 else "save_failed")
 
     @server.post(
         "/api/game/turn",
@@ -208,15 +241,14 @@ def create_app(
         store: SessionStore | MongoSessionStore = request.app.state.game_sessions
         service: SceneImageService | None = request.app.state.scene_images
         provider: GMProvider | None = request.app.state.gm_provider
-        owner_id = await service.store.find_guest(request.cookies.get(GUEST_COOKIE)) if service else None
-        locked = (
-            store.locked(body.session_id, owner_id=owner_id, enforce_owner=True)
-            if isinstance(store, MongoSessionStore) else store.locked(body.session_id)
-        )
+        guest = request.cookies.get(GUEST_COOKIE)
+        owner_id = await service.store.find_guest(guest) if service else store.find_guest(guest)
+        locked = store.locked(body.session_id, owner_id=owner_id, enforce_owner=True)
         try:
             async with locked as session:
                 session.require_active()
                 source_store: HistoricalSourceStore | None = request.app.state.historical_sources
+                previous_turn, previous_scene = session.turn, session.scene_id
                 sources = ()
                 if source_store is not None:
                     try:
@@ -247,17 +279,24 @@ def create_app(
             raise HTTPException(status_code=404, detail="게임 세션을 찾을 수 없습니다.") from None
         except SessionEnded:
             raise HTTPException(status_code=409, detail="이미 종료된 게임 세션입니다.") from None
+        save_result = await after_turn_confirmed(
+            store, owner_id, session, previous_turn, previous_scene,
+            source_store.read_part_order if source_store is not None else None,
+        )
+        if save_result.status == "failed":
+            _LOGGER.warning("확정 턴 저장 실패 (%s, %s, %s)", session.turn, save_result.operation, save_result.stage)
+        result = TurnResponse(**result_response.model_dump(), save=save_result)
         if service is not None:
             if owner_id is None:
-                return result_response
+                return result
             key = SceneImageKeyDocument(session_id=body.session_id, entry_turn=entry)
             committed_image = await _committed_image_status(service, owner_id, key)
             if committed_image is None:
-                return result_response
+                return result
             scene_image = committed_image
         else:
             scene_image = SceneImageFallback(entry_turn=entry, reason="unavailable")
-        return result_response.model_copy(update={
+        return result.model_copy(update={
             "scene_entry_turn": entry, "scene_image": scene_image,
             "ending_scene_entry_turn": entry if result_response.ending is not None else None,
         })

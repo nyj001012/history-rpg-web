@@ -1,0 +1,41 @@
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+from ...schemas.common import Choices, NonEmptyText, SceneId
+from ...schemas.persona import Persona, PlayerStats, Score
+from ...schemas.responses import PlayerStatusReport
+
+
+class HistoryEntryDocument(BaseModel):
+    turn: int = Field(ge=1)
+    scene_id: SceneId
+    narrative: NonEmptyText
+    choices: Choices
+    player_input: str | None = None
+    scene_entry_turn: int = Field(ge=1)
+    image_id: str | None = None
+
+
+class ProgressSnapshotDocument(BaseModel):
+    chapter_id: str
+    session_id: str
+    turn: int = Field(ge=1)
+    scene_id: SceneId
+    persona: Persona
+    stats: PlayerStats
+    report: PlayerStatusReport | None
+    current_trust: Score
+    is_ended: bool
+    ending: NonEmptyText | None
+    history: list[HistoryEntryDocument]
+
+
+class ProgressSaveDocument(BaseModel):
+    user_id: str
+    chapter_id: str
+    playthrough_id: str
+    run_order: int = Field(ge=1)
+    turn: int = Field(ge=1)
+    saved_at: datetime | None = None
+    snapshot: ProgressSnapshotDocument

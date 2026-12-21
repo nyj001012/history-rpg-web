@@ -43,6 +43,7 @@ def test_lifespan_uses_mongo_store_and_closes_client(mongo_startup):
     database[COLLECTION_PLAYTHROUGHS].insert_one = insert
     database[COLLECTION_PLAYTHROUGHS].find_one = AsyncMock(return_value=None)
     database["users"].insert_one = AsyncMock()
+    database["progress_save_coordinators"].find_one_and_update = AsyncMock(return_value={"run_order": 1})
     app = main.create_app()
 
     with TestClient(app) as client:

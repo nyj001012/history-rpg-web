@@ -17,6 +17,8 @@ class PlaythroughDocument(BaseModel):
     state: dict[str, Any] = Field(default_factory=dict)
     summarized_memory: str | None = None
     scene_images: PlaythroughSceneImagesDocument | None = None
+    run_order: int | None = Field(default=None, ge=1)
+    saved_turn: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def validate_finished_at(self) -> Self:

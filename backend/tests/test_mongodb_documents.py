@@ -9,8 +9,9 @@ from app.config import MongoSettings
 from app.infrastructure.mongodb import create_mongo_client, get_database
 
 
-def test_mongo_settings_use_defaults_without_environment(monkeypatch):
+def test_mongo_settings_use_defaults_without_environment(monkeypatch, tmp_path):
     """BE-44-01"""
+    monkeypatch.setattr("app.config.DEFAULT_ENV_PATH", tmp_path / ".env")
     monkeypatch.delenv("DB_URI", raising=False)
     monkeypatch.delenv("DB_NAME", raising=False)
 
