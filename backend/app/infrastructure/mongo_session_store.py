@@ -387,6 +387,29 @@ class MongoSessionStore:
         state = _session_state(session)
         logs = [_play_log(record, now).model_dump() for record in records]
         changes: dict[str, Any] = {"state": state, "updated_at": now}
+        entry, new_jobs = self._prepare_scene_transitions(session, records, playthrough, changes)
+        owner = playthrough.user_id if playthrough.user_id != "anonymous" else None
+        ending = self._ending_document(session, now, owner, entry)
+        if ending is not None:
+            changes.update(status="completed", finished_at=now)
+            if self._progress is not None and owner is not None:
+                changes["pending_ending_archive"] = session.turn
+
+        match = {"playthrough_id": session.session_id, "state.turn": previous_turn}
+        if self._progress is not None:
+            history = await self._read_confirmed_logs(playthrough)
+            if [log.turn_number for log in history] != list(range(2, previous_turn + 1)):
+                raise ValueError("기존 확정 턴 이력이 연속되지 않습니다.")
+            changes["turn_history"] = [log.model_dump() for log in history] + logs
+            await self._commit_embedded_turn(playthrough, match, changes, now, new_jobs, owner)
+            return
+
+        await self._commit_legacy_turn(session, logs, ending, match, changes, now, new_jobs)
+
+    def _prepare_scene_transitions(
+        self, session: GameSession, records: Sequence[TurnRecord],
+        playthrough: PlaythroughDocument, changes: dict[str, Any],
+    ) -> tuple[int | None, bool]:
         image_state = playthrough.scene_images
         entry = None
         new_jobs = False
@@ -413,22 +436,12 @@ class MongoSessionStore:
                     new_jobs = new_jobs or job.status == "queued"
                 last_scene = scene
             changes["scene_images.current_entry_turn"] = entry
-        owner = playthrough.user_id if playthrough.user_id != "anonymous" else None
-        ending = self._ending_document(session, now, owner, entry)
-        if ending is not None:
-            changes.update(status="completed", finished_at=now)
-            if self._progress is not None and owner is not None:
-                changes["pending_ending_archive"] = session.turn
+        return entry, new_jobs
 
-        match = {"playthrough_id": session.session_id, "state.turn": previous_turn}
-        if self._progress is not None:
-            history = await self._read_confirmed_logs(playthrough)
-            if [log.turn_number for log in history] != list(range(2, previous_turn + 1)):
-                raise ValueError("기존 확정 턴 이력이 연속되지 않습니다.")
-            changes["turn_history"] = [log.model_dump() for log in history] + logs
-            await self._commit_embedded_turn(playthrough, match, changes, now, new_jobs, owner)
-            return
-
+    async def _commit_legacy_turn(
+        self, session: GameSession, logs: list[dict[str, Any]], ending: dict[str, Any] | None,
+        match: dict[str, Any], changes: dict[str, Any], now: datetime, new_jobs: bool,
+    ) -> None:
         logs = [{"_id": ObjectId(), **log} for log in logs]
         pending_ending_id = None
         state_write_uncertain = False
