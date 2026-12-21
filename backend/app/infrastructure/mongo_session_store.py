@@ -389,13 +389,9 @@ class MongoSessionStore:
         changes: dict[str, Any] = {"state": state, "updated_at": now}
         entry, new_jobs = self._prepare_scene_transitions(session, records, playthrough, changes)
         owner = playthrough.user_id if playthrough.user_id != "anonymous" else None
-        ending = self._ending_document(session, now, owner, entry)
-        if ending is not None:
-            changes.update(status="completed", finished_at=now)
-            if self._progress is not None and owner is not None:
-                changes["pending_ending_archive"] = session.turn
+        ending = self._prepare_turn_ending(session, now, owner, entry, changes)
+        match = self._turn_commit_filter(session.session_id, previous_turn)
 
-        match = {"playthrough_id": session.session_id, "state.turn": previous_turn}
         if self._progress is not None:
             history = await self._read_confirmed_logs(playthrough)
             if [log.turn_number for log in history] != list(range(2, previous_turn + 1)):
@@ -405,6 +401,21 @@ class MongoSessionStore:
             return
 
         await self._commit_legacy_turn(session, logs, ending, match, changes, now, new_jobs)
+
+    def _prepare_turn_ending(
+        self, session: GameSession, now: datetime, owner: str | None,
+        entry_turn: int | None, changes: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        ending = self._ending_document(session, now, owner, entry_turn)
+        if ending is not None:
+            changes.update(status="completed", finished_at=now)
+            if self._progress is not None and owner is not None:
+                changes["pending_ending_archive"] = session.turn
+        return ending
+
+    @staticmethod
+    def _turn_commit_filter(session_id: str, previous_turn: int) -> dict[str, Any]:
+        return {"playthrough_id": session_id, "state.turn": previous_turn}
 
     def _prepare_scene_transitions(
         self, session: GameSession, records: Sequence[TurnRecord],
