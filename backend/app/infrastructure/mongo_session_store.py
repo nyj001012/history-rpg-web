@@ -396,7 +396,7 @@ class MongoSessionStore:
             await self._save_embedded_turns(playthrough, match, changes, logs, now, new_jobs, owner)
             return
 
-        await self._commit_legacy_turn(session, logs, ending, match, changes, now, new_jobs)
+        await self._save_turns_with_logs(session, logs, ending, match, changes, now, new_jobs)
 
     async def _save_embedded_turns(
         self, playthrough: PlaythroughDocument, match: dict[str, Any], changes: dict[str, Any],
@@ -455,7 +455,7 @@ class MongoSessionStore:
             changes["scene_images.current_entry_turn"] = entry
         return entry, new_jobs
 
-    async def _commit_legacy_turn(
+    async def _save_turns_with_logs(
         self, session: GameSession, logs: list[dict[str, Any]], ending: dict[str, Any] | None,
         match: dict[str, Any], changes: dict[str, Any], now: datetime, new_jobs: bool,
     ) -> None:
