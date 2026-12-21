@@ -1,6 +1,7 @@
 """Fenced progress saves for standalone MongoDB."""
 
 from copy import deepcopy
+from datetime import UTC, datetime
 
 from bson import ObjectId
 from pymongo import ReturnDocument
@@ -219,6 +220,8 @@ class MongoProgressSaveStore:
                 "document": {
                     **key, "playthrough_id": snapshot.session_id, "run_order": run_order,
                     "turn": snapshot.turn, "snapshot": snapshot.model_dump(),
+                    # PyMongo decodes BSON datetimes as naive UTC by default.
+                    "saved_at": datetime.now(UTC).replace(tzinfo=None, microsecond=0),
                 },
             }
             if await self._bind(key, current, intent):

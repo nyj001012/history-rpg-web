@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 from ...schemas.common import Choices, NonEmptyText, SceneId
@@ -35,4 +37,5 @@ class ProgressSaveDocument(BaseModel):
     playthrough_id: str
     run_order: int = Field(ge=1)
     turn: int = Field(ge=1)
+    saved_at: datetime | None = None
     snapshot: ProgressSnapshotDocument

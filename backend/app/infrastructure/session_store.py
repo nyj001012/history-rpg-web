@@ -2,10 +2,11 @@ from asyncio import Lock
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from secrets import token_urlsafe
 
 from ..domain.chapter.config import ChapterConfig
-from ..domain.documents.progress_saves import ProgressSnapshotDocument
+from ..domain.documents.progress_saves import ProgressSaveDocument, ProgressSnapshotDocument
 from ..domain.session.exceptions import SessionNotFound
 from ..domain.session.game_session import GameSession
 from ..schemas.persona import Opening
@@ -23,7 +24,7 @@ class SessionStore:
     def __init__(self) -> None:
         self._entries: dict[str, _SessionEntry] = {}
         self._guests: set[str] = set()
-        self._progress: dict[tuple[str, str], tuple[int, ProgressSnapshotDocument]] = {}
+        self._progress: dict[tuple[str, str], ProgressSaveDocument] = {}
         self._latest: dict[tuple[str, str], int] = {}
         self._endings: dict[str, ProgressSnapshotDocument] = {}
         self._run_order = 0
@@ -74,8 +75,12 @@ class SessionStore:
         if self._latest.get(key, 0) > entry.run_order:
             return "save_superseded"
         previous = self._progress.get(key)
-        if previous is None or (previous[0], previous[1].turn) < (entry.run_order, snapshot.turn):
-            self._progress[key] = (entry.run_order, snapshot)
+        if previous is None or (previous.run_order, previous.turn) < (entry.run_order, snapshot.turn):
+            self._progress[key] = ProgressSaveDocument(
+                user_id=owner_id, chapter_id=snapshot.chapter_id, playthrough_id=snapshot.session_id,
+                run_order=entry.run_order, turn=snapshot.turn,
+                saved_at=datetime.now(UTC).replace(microsecond=0), snapshot=snapshot,
+            )
             self._latest[key] = entry.run_order
         return "saved"
 
@@ -85,5 +90,5 @@ class SessionStore:
     async def delete_for_archived_run(self, owner_id: str, snapshot: ProgressSnapshotDocument) -> None:
         key = (owner_id, snapshot.chapter_id)
         previous = self._progress.get(key)
-        if previous is not None and previous[1].session_id == snapshot.session_id:
+        if previous is not None and previous.playthrough_id == snapshot.session_id:
             del self._progress[key]

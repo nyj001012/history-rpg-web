@@ -80,7 +80,10 @@ test('FE-94-01 확정 턴만 저장하고 대기 중 제출 및 이전 회차 �
   await expect(save).toBeEnabled();
   await save.click();
   await expect.poll(() => saves.length).toBe(1);
-  await expect(save).toBeEnabled();
+  await expect(save).toHaveText('저장됨');
+  await expect(save).toBeDisabled();
+  await save.press('Enter');
+  expect(saves).toHaveLength(1);
 
   try {
     await choice(page, opening.choices[0]).click();
@@ -129,6 +132,27 @@ test('FE-94-01 확정 턴만 저장하고 대기 중 제출 및 이전 회차 �
     heldTurn.release();
     heldSave.release();
   }
+});
+
+test('자동 저장에 성공한 턴에서도 수동 저장 요청을 보내지 않는다', async ({ page }) => {
+  let saves = 0;
+  await page.route('**/api/game/start', route => route.fulfill({ json: opening }));
+  await page.route('**/api/game/turn', route => route.fulfill({
+    json: { ...nextTurn, save: { status: 'saved', operation: 'automatic' } },
+  }));
+  await page.route('**/api/game/save', route => {
+    saves += 1;
+    return route.abort();
+  });
+
+  await openRun(page);
+  await choice(page, opening.choices[0]).click();
+  await expect(choice(page, nextTurn.choices[0])).toBeEnabled();
+  const save = saveButton(page);
+  await expect(save).toHaveText('저장됨');
+  await expect(save).toBeDisabled();
+  await save.press('Enter');
+  expect(saves).toBe(0);
 });
 
 test('FE-94-02 자동 및 수동 저장 실패를 알리고 확정 화면을 유지한다', async ({ page }) => {

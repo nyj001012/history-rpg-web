@@ -2,6 +2,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import asdict, replace
+from datetime import UTC, datetime
 from threading import Barrier, Event
 
 import pytest
@@ -111,24 +112,36 @@ def seed_sources(database, sources, count):
 
 
 @pytest.mark.parametrize("mode", ["memory", "database"])
-def test_be_94_02_manual_save_first_and_later_turn(request, mode):
+def test_be_94_02_manual_save_first_and_later_turn(request, mode, monkeypatch):
     database = request.getfixturevalue(mode)
     gm = FakeGMTransport(decision(), decision())
+    saved_at = datetime(2026, 12, 21, 5, 6, 7, 123456, tzinfo=UTC)
+
+    class SaveClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return saved_at.astimezone(tz)
+
+    monkeypatch.setattr("app.infrastructure.progress_save_store.datetime", SaveClock)
     with TestClient(main.create_app(gm_transport=gm)) as client:
         opening = start(client)
         key = run_key(opening)
         saved(client, opening)
         first = progress(database, opening) if database is not None else None
+        saved_at = saved_at.replace(second=8)
         saved(client, opening)
         if database is not None:
+            assert first["saved_at"] == datetime(2026, 12, 21, 5, 6, 7)
             assert progress(database, opening) == first
             assert database.play_logs.count_documents(key) == 0
         assert gm.calls == []
         second = turn(client, opening["session_id"], "광장의 소문을 묻는다")
         saved(client, second)
         second_save = progress(database, second) if database is not None else None
+        saved_at = saved_at.replace(second=9)
         saved(client, second)
         if database is not None:
+            assert second_save["saved_at"] == datetime(2026, 12, 21, 5, 6, 8)
             assert progress(database, second) == second_save
             assert_confirmed(database, second)
         assert len(gm.calls) == 1

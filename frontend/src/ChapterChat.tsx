@@ -559,6 +559,7 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
   const [game, setGame] = useState(startingGame);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
+  const [savedPosition, setSavedPosition] = useState<{ sessionId: string; turn: number } | null>(null);
   const request = useRef<AbortController | null>(null);
 
   const start = useCallback(async (personaInput: string | null) => {
@@ -597,9 +598,12 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
   const { session } = game;
   const ending = session && 'ending' in session ? session.ending : null;
   const canSubmit = session !== null && ending === null && game.phase === 'ready' && !saving;
+  const alreadySaved = session !== null && savedPosition?.sessionId === session.session_id &&
+    savedPosition.turn === session.turn;
+  const canSave = canSubmit && !alreadySaved;
 
   async function save() {
-    if (!canSubmit || !session || request.current) return;
+    if (!canSave || !session || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setSaving(true);
@@ -609,7 +613,10 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
       if (response.session_id !== session.session_id || response.turn !== session.turn) {
         throw new GameApiError('저장 응답의 회차나 턴이 일치하지 않습니다.');
       }
-      if (request.current === controller) setSaveNotice('저장했습니다.');
+      if (request.current === controller) {
+        setSavedPosition({ sessionId: session.session_id, turn: session.turn });
+        setSaveNotice('저장했습니다.');
+      }
     } catch (error) {
       if (request.current !== controller) return;
       const detail = error instanceof GameApiError ? error.message : '';
@@ -645,7 +652,9 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
       if (response.session_id !== session.session_id || response.turn <= session.turn) {
         throw new GameApiError('현재 회차와 턴이 일치하지 않습니다. 다시 시도해 주세요.');
       }
-      if (response.save?.status === 'failed') {
+      if (response.save?.status === 'saved') {
+        setSavedPosition({ sessionId: response.session_id, turn: response.turn });
+      } else if (response.save?.status === 'failed') {
         setSaveNotice(response.save.operation === 'automatic' ? '자동 저장에 실패했습니다.' : response.save.stage === 'cleanup' ? '엔딩 보관은 완료됐지만 진행 저장 정리에 실패했습니다.' : '엔딩 보관에 실패했습니다.');
       }
       const entries: ChatEntry[] = [{ kind: 'narrative', text: response.narrative }];
@@ -671,7 +680,17 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
     }
   }
 
-  return { ...game, ending, canSubmit, saving, saveNotice, save, start, play, reset: () => { request.current?.abort(); request.current = null; setSaving(false); setSaveNotice(''); setGame(startingGame); } };
+  return {
+    ...game, ending, canSubmit, canSave, alreadySaved, saving, saveNotice, save, start, play,
+    reset: () => {
+      request.current?.abort();
+      request.current = null;
+      setSaving(false);
+      setSaveNotice('');
+      setSavedPosition(null);
+      setGame(startingGame);
+    },
+  };
 }
 
 function ChatLogEntry({ entry, reduceMotion }: { entry: ChatEntry; reduceMotion: boolean }) {
@@ -911,7 +930,9 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
             onToggleDashboard={() => setShowDashboard((previous) => !previous)}
           />}
           {game.session && (
-            <button type="button" className="chat-game-button" disabled={!game.canSubmit} onClick={() => void game.save()}>저장</button>
+            <button type="button" className="chat-game-button" disabled={!game.canSave} onClick={() => void game.save()}>
+              {game.alreadySaved ? '저장됨' : '저장'}
+            </button>
           )}
           {game.session && (
             <button
