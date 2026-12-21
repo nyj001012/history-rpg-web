@@ -11,6 +11,7 @@ from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.errors import AutoReconnect
 
 from app import main
+from app.infrastructure.mongodb import MAX_BSON_DOCUMENT_BYTES
 from test_game_api import CHAPTER, START, TURN, FakeGMTransport, decision, start, turn
 from test_historical_source_injection import sources
 from test_scene_images_api import (
@@ -77,7 +78,7 @@ def assert_confirmed(database, response):
     original = database.playthroughs.find_one(key)
     assert original["state"]["turn"] == response["turn"]
     assert original["state"]["scene_id"] == response["scene_id"]
-    logs = list(database.play_logs.find(key).sort("turn_number", 1))
+    logs = original["turn_history"]
     assert [row["turn_number"] for row in logs] == list(range(2, response["turn"] + 1))
     assert logs[-1]["narrative"] == response["narrative"]
 
@@ -369,9 +370,9 @@ def test_be_94_05_manual_failure_retains_save_and_original(database, monkeypatch
         current = turn(client, opening["session_id"])
         key = run_key(current)
         if failure == "history":
-            database.play_logs.delete_one({**key, "turn_number": 2})
+            database.playthroughs.update_one(key, {"$set": {"turn_history": []}})
         original = database.playthroughs.find_one(key)
-        logs = list(database.play_logs.find(key))
+        logs = original["turn_history"]
         with monkeypatch.context() as patch:
             if failure == "write":
                 seen = fail_writes(patch, "progress_saves", lambda payload: "'snapshot'" in payload)
@@ -379,7 +380,7 @@ def test_be_94_05_manual_failure_retains_save_and_original(database, monkeypatch
         if failure == "write":
             assert seen
         assert database.playthroughs.find_one(key)["state"] == original["state"]
-        assert list(database.play_logs.find(key)) == logs
+        assert database.playthroughs.find_one(key)["turn_history"] == logs
         assert save_content(progress(database, opening)) == save_content(previous)
         assert len(gm.calls) == 1
 
@@ -757,7 +758,9 @@ def test_be_94_03_be_94_12_legacy_originals_and_read_contract(database):
         second = turn(client, session)
         assert second["save"] == NOT_ATTEMPTED
         key = run_key(opening)
-        database.playthroughs.update_one(key, {"$unset": {"run_order": ""}})
+        legacy_history = database.playthroughs.find_one(key)["turn_history"]
+        database.play_logs.insert_many(legacy_history)
+        database.playthroughs.update_one(key, {"$unset": {"run_order": "", "turn_history": ""}})
         database.play_logs.update_one(key, {"$unset": {"payload.report": ""}})
         legacy_log = database.play_logs.find_one(key)
         final = turn(client, session)
@@ -847,3 +850,43 @@ def test_be_94_10_helped_turn_preserves_log_after_following_turn(database, monke
         saved(second, following)
         history = progress(database, following)["snapshot"]["history"]
         assert [entry["player_input"] for entry in history] == ["첫 행동", "둘째 행동", None]
+
+
+def test_be_96_legacy_turn_recovers_with_unconfirmed_log(database):
+    gm = FakeGMTransport(decision(scene_id=1), decision(scene_id=2))
+    with TestClient(main.create_app(gm_transport=gm)) as client:
+        opening = start(client)
+        turn(client, opening["session_id"], "확정한 행동")
+        key = run_key(opening)
+        previous = database.playthroughs.find_one(key)["turn_history"]
+        database.play_logs.insert_many(previous)
+        database.play_logs.insert_one({**key, "turn_number": 3})
+        database.playthroughs.update_one(key, {"$unset": {"turn_history": ""}})
+
+        recovered = turn(client, opening["session_id"], "다시 선택한 행동")
+        assert recovered["turn"] == 3
+        assert_confirmed(database, recovered)
+        history = database.playthroughs.find_one(key)["turn_history"]
+        assert [log["player_input"] for log in history] == ["확정한 행동", "다시 선택한 행동"]
+        assert database.play_logs.count_documents(key) == 2
+        saved(client, recovered)
+        assert [entry["player_input"] for entry in progress(database, recovered)["snapshot"]["history"]] == [
+            "확정한 행동", "다시 선택한 행동", None,
+        ]
+
+
+def test_be_96_maximum_turn_history_fits_mongo_document(database, monkeypatch):
+    from bson import BSON
+
+    monkeypatch.setitem(main.CHAPTERS, CHAPTER, replace(main.CHAPTERS[CHAPTER], max_turn=20))
+    gm = FakeGMTransport(*(decision(narrative="광장의 사람들은 소식을 기다린다. " * 80) for _ in range(19)))
+    with TestClient(main.create_app(gm_transport=gm)) as client:
+        opening = start(client)
+        for _ in range(19):
+            result = turn(client, opening["session_id"], "가" * 500)
+        key = run_key(opening)
+        row = database.playthroughs.find_one(key)
+        assert result["turn"] == 20 and result["save"] == ARCHIVED
+        assert len(row["turn_history"]) == 19
+        assert len(BSON.encode(row)) < MAX_BSON_DOCUMENT_BYTES
+        assert database.play_logs.count_documents(key) == 0

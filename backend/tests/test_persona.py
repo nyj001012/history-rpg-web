@@ -256,8 +256,9 @@ def test_u03_mongo_persona(database):
             body = turn(client, first["session_id"])
             assert gm.calls[i][1]["persona"] == expected
             assert gm.calls[i][1]["stats"] == first["stats"]
-            state = database.playthroughs.find_one(key)["state"]
-            log = payload_response(database.play_logs.find_one(dict(key, turn_number=2)))
+            playthrough = database.playthroughs.find_one(key)
+            state = playthrough["state"]
+            log = payload_response(playthrough["turn_history"][0])
             assert state["persona"] == log["persona"] == body["persona"] == expected
             assert log["report"] == body["report"]
             assert state["stats"] == log["stats"] == body["stats"]
@@ -274,7 +275,8 @@ def test_b11_legacy(database, missing):
         session = first["session_id"]
         key = {"playthrough_id": session}
         past = [turn(client, session), turn(client, session)]
-        database.playthroughs.update_one(key, {"$unset": {f"state.{k}": "" for k in missing}})
+        database.play_logs.insert_many(database.playthroughs.find_one(key)["turn_history"])
+        database.playthroughs.update_one(key, {"$unset": {"turn_history": "", **{f"state.{k}": "" for k in missing}}})
         for log in database.play_logs.find(key):
             prefix = "payload.response" if "response" in log["payload"] else "payload"
             database.play_logs.update_one({"_id": log["_id"]}, {"$unset": {
@@ -302,7 +304,8 @@ def test_b11_legacy(database, missing):
         check(gm.calls[-1][1], past[-1])
         assert body["stats"]["trust"] == 76
         assert database.playthroughs.find_one(key)["state"]["stats"] == body["stats"]
-        assert database.play_logs.count_documents(key) == 3
+        assert len(database.playthroughs.find_one(key)["turn_history"]) == 3
+        assert database.play_logs.count_documents(key) == 2
 
 
 def test_no_key_preserves_explicit_persona_without_inventing_a_job():
