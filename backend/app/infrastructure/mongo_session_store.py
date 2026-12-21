@@ -33,6 +33,7 @@ from ..domain.session.game_session import GameSession, ReportRecord, TurnRecord
 from ..domain.session.scene_images import Playthrough, freeze_appearance
 from ..schemas.persona import Opening, Persona, PlayerStats
 from ..schemas.responses import RecordedStart, RecordedTurn, StartResponse, GameTurn
+from .mongodb import MAX_BSON_DOCUMENT_BYTES
 from .progress_save_store import MongoProgressSaveStore
 from .scene_image_store import make_scene_update
 
@@ -476,7 +477,7 @@ class MongoSessionStore:
             for part in parts[:-1]:
                 parent = parent[part]
             parent[parts[-1]] = value
-        if len(BSON.encode(candidate)) >= 16 * 1024 * 1024:
+        if len(BSON.encode(candidate)) >= MAX_BSON_DOCUMENT_BYTES:
             raise ValueError("회차 이력이 MongoDB 문서 크기 제한을 초과합니다.")
         update = make_scene_update(changes, now) if new_jobs else {"$set": changes}
         if owner is None:

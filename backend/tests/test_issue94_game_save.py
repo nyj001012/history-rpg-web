@@ -11,6 +11,7 @@ from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.errors import AutoReconnect
 
 from app import main
+from app.infrastructure.mongodb import MAX_BSON_DOCUMENT_BYTES
 from test_game_api import CHAPTER, START, TURN, FakeGMTransport, decision, start, turn
 from test_historical_source_injection import sources
 from test_scene_images_api import (
@@ -887,5 +888,5 @@ def test_be_96_maximum_turn_history_fits_mongo_document(database, monkeypatch):
         row = database.playthroughs.find_one(key)
         assert result["turn"] == 20 and result["save"] == ARCHIVED
         assert len(row["turn_history"]) == 19
-        assert len(BSON.encode(row)) < 16 * 1024 * 1024
+        assert len(BSON.encode(row)) < MAX_BSON_DOCUMENT_BYTES
         assert database.play_logs.count_documents(key) == 0
