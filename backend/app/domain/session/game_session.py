@@ -5,11 +5,13 @@ from dataclasses import InitVar, dataclass, field
 from ...schemas.common import Tendency
 from ...schemas.gm import GMDecision
 from ...schemas.persona import InitialStats, Opening, Persona, PersonaAttribute, PlayerStats
-from ...schemas.responses import PlayerStatusReport, RecordedStart, RecordedTurn, StartResponse, GameTurn
+from ...schemas.responses import StartResponse, GameTurn
+from .scene_record import RecordedStart, RecordedTurn
 from ..chapter.config import ChapterConfig
-from ..documents.progress_saves import HistoryEntryDocument, ProgressSnapshotDocument
 from .constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
 from .exceptions import SessionEnded
+from .snapshot import HistoryEntry, SessionSnapshot
+from .status_report import PlayerStatusReport
 from .scene_assets import build_asset_key as build_asset_key
 from .scene_assets import resolve_asset_key
 
@@ -129,7 +131,7 @@ class GameSession:
     def snapshot(
         self, confirmed_turn: int, history: Sequence[TurnRecord],
         image_ids: Mapping[int, str] | None = None,
-    ) -> ProgressSnapshotDocument:
+    ) -> SessionSnapshot:
         if self.first_scene is None or confirmed_turn != self.turn:
             raise ValueError("저장할 확정 상태가 없습니다.")
         if [item.turn for item in history] != list(range(2, confirmed_turn + 1)):
@@ -142,13 +144,13 @@ class GameSession:
         for response, action in zip(responses, actions, strict=True):
             if response.scene_id != previous_scene:
                 entry_turn = response.turn
-            entries.append(HistoryEntryDocument(
+            entries.append(HistoryEntry(
                 turn=response.turn, scene_id=response.scene_id, narrative=response.narrative,
                 choices=response.choices, player_input=action, scene_entry_turn=entry_turn,
                 image_id=(image_ids or {}).get(entry_turn),
             ))
             previous_scene = response.scene_id
-        return ProgressSnapshotDocument(
+        return SessionSnapshot(
             chapter_id=self.chapter.chapter_id, session_id=self.session_id, turn=self.turn,
             scene_id=self.scene_id, persona=self.persona, stats=self.stats,
             report=self.reports.get(self.turn), current_trust=self.current_trust,

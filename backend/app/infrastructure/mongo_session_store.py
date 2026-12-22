@@ -30,6 +30,7 @@ from ..domain.documents.progress_saves import ProgressSnapshotDocument
 from ..domain.documents.scene_images import PlaythroughSceneImagesDocument
 from ..domain.session.exceptions import SessionNotFound
 from ..domain.session.game_session import GameSession, ReportRecord, TurnRecord
+from ..domain.session.snapshot import SessionSnapshot
 from ..domain.session.scene_images import Playthrough, freeze_appearance
 from ..schemas.persona import Opening, Persona, PlayerStats
 from ..schemas.responses import RecordedStart, RecordedTurn, StartResponse, GameTurn
@@ -236,7 +237,7 @@ class MongoSessionStore:
                     raise ValueError("The session no longer holds every new turn record")
                 await self._save_turns(session, previous_turn, records, playthrough)
 
-    async def read_snapshot(self, session: GameSession, owner_id: str | None) -> ProgressSnapshotDocument:
+    async def read_snapshot(self, session: GameSession, owner_id: str | None) -> SessionSnapshot:
         if owner_id is None:
             raise SessionNotFound
         row = await self._playthroughs.find_one({"playthrough_id": session.session_id, "user_id": owner_id})
@@ -261,11 +262,12 @@ class MongoSessionStore:
             entry: image_id for entry, image_id in candidates.items() if image_id in image_ids
         })
 
-    async def save_if_current(self, owner_id: str, snapshot: ProgressSnapshotDocument) -> str:
+    async def save_if_current(self, owner_id: str, snapshot: SessionSnapshot) -> str:
         assert self._progress is not None
-        return await self._progress.save_if_current(owner_id, snapshot)
+        document = ProgressSnapshotDocument.model_validate(snapshot.model_dump())
+        return await self._progress.save_if_current(owner_id, document)
 
-    async def archive_once(self, owner_id: str, snapshot: ProgressSnapshotDocument) -> None:
+    async def archive_once(self, owner_id: str, snapshot: SessionSnapshot) -> None:
         assert self._progress is not None
         row = await self._playthroughs.find_one({
             "playthrough_id": snapshot.session_id, "user_id": owner_id,
@@ -280,27 +282,28 @@ class MongoSessionStore:
                 return
             raise ValueError("보관 대기 중인 엔딩이 없습니다.")
         if row.get("ending_archive_intent") is None:
+            document = ProgressSnapshotDocument.model_validate(snapshot.model_dump())
             await self._playthroughs.update_one(
                 {"_id": row["_id"], "pending_ending_archive": snapshot.turn,
                  "ending_archive_intent": {"$exists": False}},
-                {"$set": {"ending_archive_intent": snapshot.model_dump()}},
+                {"$set": {"ending_archive_intent": document.model_dump()}},
             )
             row = await self._playthroughs.find_one({"_id": row["_id"]})
             if "pending_ending_archive" not in row:
                 return
-        snapshot = ProgressSnapshotDocument.model_validate(row["ending_archive_intent"])
+        document = ProgressSnapshotDocument.model_validate(row["ending_archive_intent"])
         ending = ClearEndingDocument(
-            playthrough_id=snapshot.session_id, chapter_id=snapshot.chapter_id,
-            ending_code=snapshot.ending, ending_title=snapshot.ending,
+            playthrough_id=document.session_id, chapter_id=document.chapter_id,
+            ending_code=document.ending, ending_title=document.ending,
             final_stats=row["state"], real_history_diff="", cleared_at=row["finished_at"],
-            user_id=owner_id, ending_scene_entry_turn=snapshot.history[-1].scene_entry_turn,
-            snapshot=snapshot,
+            user_id=owner_id, ending_scene_entry_turn=document.history[-1].scene_entry_turn,
+            snapshot=document,
         )
         await self._progress.archive_once(ending.model_dump())
 
-    async def delete_for_archived_run(self, owner_id: str, snapshot: ProgressSnapshotDocument) -> None:
+    async def delete_for_archived_run(self, owner_id: str, snapshot: SessionSnapshot) -> None:
         assert self._progress is not None
-        await self._progress.delete_for_archived_run(owner_id, snapshot)
+        await self._progress.delete_for_archived_run(owner_id, snapshot.chapter_id, snapshot.session_id)
         await self._playthroughs.update_one(
             {"playthrough_id": snapshot.session_id, "user_id": owner_id, "pending_ending_archive": snapshot.turn},
             {"$unset": {"pending_ending_archive": "", "ending_archive_intent": "", "ending_archive_retry_at": ""}},
@@ -330,7 +333,8 @@ class MongoSessionStore:
                     session = await self._restore(PlaythroughDocument.model_validate(row))
                     snapshot = await self.read_snapshot(session, row["user_id"])
                 else:
-                    snapshot = ProgressSnapshotDocument.model_validate(snapshot_data)
+                    document = ProgressSnapshotDocument.model_validate(snapshot_data)
+                    snapshot = SessionSnapshot.model_validate(document.model_dump())
                 await self.archive_once(row["user_id"], snapshot)
                 await self.delete_for_archived_run(row["user_id"], snapshot)
             except Exception:

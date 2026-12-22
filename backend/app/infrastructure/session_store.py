@@ -9,6 +9,7 @@ from ..domain.chapter.config import ChapterConfig
 from ..domain.documents.progress_saves import ProgressSaveDocument, ProgressSnapshotDocument
 from ..domain.session.exceptions import SessionNotFound
 from ..domain.session.game_session import GameSession
+from ..domain.session.snapshot import SessionSnapshot
 from ..schemas.persona import Opening
 
 
@@ -60,12 +61,12 @@ class SessionStore:
         async with entry.lock:
             yield entry.session
 
-    async def read_snapshot(self, session: GameSession, owner_id: str | None) -> ProgressSnapshotDocument:
+    async def read_snapshot(self, session: GameSession, owner_id: str | None) -> SessionSnapshot:
         if owner_id is None or self._entries[session.session_id].user_id != owner_id:
             raise SessionNotFound
         return session.snapshot(session.turn, session.confirmed_history)
 
-    async def save_if_current(self, owner_id: str, snapshot: ProgressSnapshotDocument) -> str:
+    async def save_if_current(self, owner_id: str, snapshot: SessionSnapshot) -> str:
         entry = self._entries[snapshot.session_id]
         key = (owner_id, snapshot.chapter_id)
         if entry.session.ending is not None:
@@ -76,18 +77,20 @@ class SessionStore:
             return "save_superseded"
         previous = self._progress.get(key)
         if previous is None or (previous.run_order, previous.turn) < (entry.run_order, snapshot.turn):
+            document = ProgressSnapshotDocument.model_validate(snapshot.model_dump())
             self._progress[key] = ProgressSaveDocument(
                 user_id=owner_id, chapter_id=snapshot.chapter_id, playthrough_id=snapshot.session_id,
                 run_order=entry.run_order, turn=snapshot.turn,
-                saved_at=datetime.now(UTC).replace(microsecond=0), snapshot=snapshot,
+                saved_at=datetime.now(UTC).replace(microsecond=0), snapshot=document,
             )
             self._latest[key] = entry.run_order
         return "saved"
 
-    async def archive_once(self, owner_id: str, snapshot: ProgressSnapshotDocument) -> None:
-        self._endings.setdefault(snapshot.session_id, snapshot)
+    async def archive_once(self, owner_id: str, snapshot: SessionSnapshot) -> None:
+        document = ProgressSnapshotDocument.model_validate(snapshot.model_dump())
+        self._endings.setdefault(snapshot.session_id, document)
 
-    async def delete_for_archived_run(self, owner_id: str, snapshot: ProgressSnapshotDocument) -> None:
+    async def delete_for_archived_run(self, owner_id: str, snapshot: SessionSnapshot) -> None:
         key = (owner_id, snapshot.chapter_id)
         previous = self._progress.get(key)
         if previous is not None and previous.playthrough_id == snapshot.session_id:
