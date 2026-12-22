@@ -6,7 +6,7 @@ from ..domain.session.exceptions import SessionNotFound
 from ..domain.session.game_session import GameSession
 from ..domain.session.snapshot import SessionSnapshot
 
-class SaveOutcome(Enum):
+class SaveResultCode(Enum):
     NOT_ATTEMPTED = "not_attempted"
     AUTOMATIC_SAVED = "automatic_saved"
     AUTOMATIC_PART_DETECTION_FAILED = "automatic_part_detection_failed"
@@ -45,35 +45,35 @@ async def after_turn_confirmed(
     store: ProgressStore, owner_id: str | None, session: GameSession,
     previous_turn: int, previous_scene: int,
     read_part_order: Callable[[str], Awaitable[tuple[str, ...]]] | None,
-) -> SaveOutcome:
+) -> SaveResultCode:
     if session.ending is not None:
         return await _archive_ending(store, owner_id, session)
     return await _save_automatic(store, owner_id, session, previous_turn, previous_scene, read_part_order)
 
 
-async def _archive_ending(store: ProgressStore, owner_id: str | None, session: GameSession) -> SaveOutcome:
+async def _archive_ending(store: ProgressStore, owner_id: str | None, session: GameSession) -> SaveResultCode:
     try:
         snapshot = await store.read_snapshot(session, owner_id)
     except Exception:
-        return SaveOutcome.ENDING_SNAPSHOT_FAILED
+        return SaveResultCode.ENDING_SNAPSHOT_FAILED
     if owner_id is None:
-        return SaveOutcome.ENDING_SNAPSHOT_FAILED
+        return SaveResultCode.ENDING_SNAPSHOT_FAILED
     try:
         await store.archive_once(owner_id, snapshot)
     except Exception:
-        return SaveOutcome.ENDING_ARCHIVE_FAILED
+        return SaveResultCode.ENDING_ARCHIVE_FAILED
     try:
         await store.delete_for_archived_run(owner_id, snapshot)
     except Exception:
-        return SaveOutcome.ENDING_CLEANUP_FAILED
-    return SaveOutcome.ENDING_ARCHIVED
+        return SaveResultCode.ENDING_CLEANUP_FAILED
+    return SaveResultCode.ENDING_ARCHIVED
 
 
 async def _save_automatic(
     store: ProgressStore, owner_id: str | None, session: GameSession,
     previous_turn: int, previous_scene: int,
     read_part_order: Callable[[str], Awaitable[tuple[str, ...]]] | None,
-) -> SaveOutcome:
+) -> SaveResultCode:
     decision = await _detect_part_transition(session, previous_turn, previous_scene, read_part_order)
     if decision is not None:
         return decision
@@ -83,30 +83,30 @@ async def _save_automatic(
 async def _detect_part_transition(
     session: GameSession, previous_turn: int, previous_scene: int,
     read_part_order: Callable[[str], Awaitable[tuple[str, ...]]] | None,
-) -> SaveOutcome | None:
+) -> SaveResultCode | None:
     if read_part_order is None or previous_scene == session.scene_id:
-        return SaveOutcome.NOT_ATTEMPTED
+        return SaveResultCode.NOT_ATTEMPTED
     try:
         order = await read_part_order(session.chapter.chapter_id)
     except Exception:
-        return SaveOutcome.AUTOMATIC_PART_DETECTION_FAILED
+        return SaveResultCode.AUTOMATIC_PART_DETECTION_FAILED
     if not session.ends_part(previous_turn, previous_scene, order):
-        return SaveOutcome.NOT_ATTEMPTED
+        return SaveResultCode.NOT_ATTEMPTED
     return None
 
 
 async def _write_automatic_snapshot(
     store: ProgressStore, owner_id: str | None, session: GameSession,
-) -> SaveOutcome:
+) -> SaveResultCode:
     try:
         snapshot = await store.read_snapshot(session, owner_id)
     except Exception:
-        return SaveOutcome.AUTOMATIC_SNAPSHOT_FAILED
+        return SaveResultCode.AUTOMATIC_SNAPSHOT_FAILED
     if owner_id is None:
-        return SaveOutcome.AUTOMATIC_SNAPSHOT_FAILED
+        return SaveResultCode.AUTOMATIC_SNAPSHOT_FAILED
     try:
         if await store.save_if_current(owner_id, snapshot) == "saved":
-            return SaveOutcome.AUTOMATIC_SAVED
+            return SaveResultCode.AUTOMATIC_SAVED
     except Exception:
-        return SaveOutcome.AUTOMATIC_WRITE_FAILED
-    return SaveOutcome.AUTOMATIC_WRITE_FAILED
+        return SaveResultCode.AUTOMATIC_WRITE_FAILED
+    return SaveResultCode.AUTOMATIC_WRITE_FAILED

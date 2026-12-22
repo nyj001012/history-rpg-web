@@ -11,7 +11,7 @@ from .application.chapter_image_style import (
     ChapterNotRegistered,
     resolve_start_image_style,
 )
-from .application.game_save import SaveOutcome, after_turn_confirmed, save_confirmed_turn
+from .application.game_save import SaveResultCode, after_turn_confirmed, save_confirmed_turn
 from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
 from .application.opening import get_opening
 from .application.scene_image_service import SceneImageService
@@ -49,16 +49,16 @@ from .schemas.scene_images import SceneImageFallback, SceneImageStatus
 
 
 _LOGGER = logging.getLogger(__name__)
-_TURN_SAVE_RESPONSES: dict[SaveOutcome, TurnSaveOutcome] = {
-    SaveOutcome.NOT_ATTEMPTED: SaveNotAttempted(),
-    SaveOutcome.AUTOMATIC_SAVED: AutomaticSaved(),
-    SaveOutcome.AUTOMATIC_PART_DETECTION_FAILED: AutomaticSaveFailed(stage="part_detection"),
-    SaveOutcome.AUTOMATIC_SNAPSHOT_FAILED: AutomaticSaveFailed(stage="snapshot"),
-    SaveOutcome.AUTOMATIC_WRITE_FAILED: AutomaticSaveFailed(stage="write"),
-    SaveOutcome.ENDING_ARCHIVED: EndingArchived(),
-    SaveOutcome.ENDING_SNAPSHOT_FAILED: EndingArchiveFailed(stage="snapshot"),
-    SaveOutcome.ENDING_ARCHIVE_FAILED: EndingArchiveFailed(stage="archive"),
-    SaveOutcome.ENDING_CLEANUP_FAILED: EndingArchiveFailed(stage="cleanup"),
+_TURN_SAVE_RESPONSES: dict[SaveResultCode, TurnSaveOutcome] = {
+    SaveResultCode.NOT_ATTEMPTED: SaveNotAttempted(),
+    SaveResultCode.AUTOMATIC_SAVED: AutomaticSaved(),
+    SaveResultCode.AUTOMATIC_PART_DETECTION_FAILED: AutomaticSaveFailed(stage="part_detection"),
+    SaveResultCode.AUTOMATIC_SNAPSHOT_FAILED: AutomaticSaveFailed(stage="snapshot"),
+    SaveResultCode.AUTOMATIC_WRITE_FAILED: AutomaticSaveFailed(stage="write"),
+    SaveResultCode.ENDING_ARCHIVED: EndingArchived(),
+    SaveResultCode.ENDING_SNAPSHOT_FAILED: EndingArchiveFailed(stage="snapshot"),
+    SaveResultCode.ENDING_ARCHIVE_FAILED: EndingArchiveFailed(stage="archive"),
+    SaveResultCode.ENDING_CLEANUP_FAILED: EndingArchiveFailed(stage="cleanup"),
 }
 
 
@@ -294,11 +294,11 @@ def create_app(
             raise HTTPException(status_code=404, detail="게임 세션을 찾을 수 없습니다.") from None
         except SessionEnded:
             raise HTTPException(status_code=409, detail="이미 종료된 게임 세션입니다.") from None
-        save_result = await after_turn_confirmed(
+        save_result_code = await after_turn_confirmed(
             store, owner_id, session, previous_turn, previous_scene,
             source_store.read_part_order if source_store is not None else None,
         )
-        save_response = _TURN_SAVE_RESPONSES[save_result]
+        save_response = _TURN_SAVE_RESPONSES[save_result_code]
         if save_response.status == "failed":
             _LOGGER.warning("확정 턴 저장 실패 (%s, %s, %s)", session.turn, save_response.operation, save_response.stage)
         result = TurnResponse(**result_response.model_dump(), save=save_response)
