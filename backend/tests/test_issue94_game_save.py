@@ -1,7 +1,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from copy import deepcopy
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import UTC, datetime
 from threading import Barrier, Event
 
@@ -421,37 +420,26 @@ def test_be_94_06_ending_failure_preserves_committed_ending(database, monkeypatc
             assert len(gm.calls) == 1
 
 
-def test_be_94_07_memory_snapshot_is_independent_of_later_turns(memory, mocker):
-    from app.domain.session.game_session import GameSession
-
+def test_be_94_07_memory_snapshot_is_independent_of_later_turns(memory):
     gm = FakeGMTransport(*(decision(scene_id=1, narrative=f"지문 {index}") for index in range(6)))
-    with TestClient(main.create_app(gm_transport=gm)) as client:
+    app = main.create_app(gm_transport=gm)
+    with TestClient(app) as client:
         opening = start(client)
         responses = [opening]
         actions = [f"과거 행동 {index}" for index in range(5)]
         for action in actions:
             responses.append(turn(client, opening["session_id"], action))
         assert responses[-1]["save"] == NOT_ATTEMPTED
-        spy = mocker.spy(GameSession, "snapshot")
+
         saved(client, responses[-1])
-        snapshot = spy.spy_return
-        fields = ("chapter_id", "session_id", "turn", "scene_id", "persona", "stats", "report",
-                  "current_trust", "ending", "is_ended", "history")
-        # The contract defines the value, while adapters may use different serializers.
-        if hasattr(snapshot, "model_dump"):
-            view = snapshot.model_dump(mode="json")
-        elif isinstance(snapshot, dict):
-            view = snapshot
-        else:
-            view = asdict(snapshot)
-        assert set(fields) <= view.keys()
-        assert [item["narrative"] for item in view["history"]] == [
-            result["narrative"] for result in responses
-        ]
-        assert [item["player_input"] for item in view["history"]] == [*actions, None]
-        before = deepcopy(snapshot)
-        turn(client, opening["session_id"], "저장 이후 행동")
-        assert snapshot == before
+        store = app.state.game_sessions
+        key = (client.cookies[COOKIE], opening["chapter_id"])
+        saved_record = store._progress[key].model_dump(mode="json")
+        assert_snapshot(saved_record["snapshot"], responses, actions, [1] * len(responses))
+
+        later = turn(client, opening["session_id"], "저장 이후 행동")
+        assert later["turn"] == responses[-1]["turn"] + 1
+        assert store._progress[key].model_dump(mode="json") == saved_record
 
 
 def test_be_94_07_full_history_with_ready_and_pending_image_references(database):
