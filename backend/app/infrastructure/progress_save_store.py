@@ -263,11 +263,11 @@ class MongoProgressSaveStore:
                 await self._complete_archive(key, intent)
                 return
 
-    async def delete_for_archived_run(self, owner_id: str, snapshot: ProgressSnapshotDocument) -> None:
-        key = self._key(owner_id, snapshot.chapter_id)
+    async def delete_for_archived_run(self, owner_id: str, chapter_id: str, session_id: str) -> None:
+        key = self._key(owner_id, chapter_id)
         while True:
             current = await self._idle(key)
-            match = {**key, "playthrough_id": snapshot.session_id}
+            match = {**key, "playthrough_id": session_id}
             slot = await self.progress.find_one(match, {"version": 1})
             if slot is None:
                 return

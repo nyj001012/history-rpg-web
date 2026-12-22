@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 from ...schemas.common import Choices, NonEmptyText, SceneId
 from ...schemas.persona import Persona, PlayerStats, Score
-from ...schemas.responses import PlayerStatusReport
+from ..session.status_report import PlayerStatusReport
 
 
 class HistoryEntryDocument(BaseModel):
