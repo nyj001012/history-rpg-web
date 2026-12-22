@@ -137,6 +137,11 @@ class GameSession:
         if [item.turn for item in history] != list(range(2, confirmed_turn + 1)):
             raise ValueError("저장할 진행 이력이 연속되지 않습니다.")
         responses = [self.first_scene, *(item.response for item in history)]
+        if any(
+            response.session_id != self.session_id or response.chapter_id != self.chapter.chapter_id
+            for response in responses
+        ):
+            raise ValueError("저장할 진행 이력의 회차 또는 챕터가 다릅니다.")
         actions = [*(item.player_input for item in history), None]
         entries = []
         entry_turn = 1
