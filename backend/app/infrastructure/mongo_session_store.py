@@ -245,22 +245,30 @@ class MongoSessionStore:
             raise SessionNotFound
         if row["state"]["turn"] != session.turn or row["chapter_id"] != session.chapter.chapter_id:
             raise ValueError("저장할 회차의 확정 상태가 다릅니다.")
-        logs = await self._read_confirmed_logs(PlaythroughDocument.model_validate(row))
-        history = [_turn_record(log) for log in logs]
+        return await self._snapshot_from_confirmed_run(row)
+
+    async def _snapshot_from_confirmed_run(self, row: Mapping[str, Any]) -> SessionSnapshot:
+        playthrough = PlaythroughDocument.model_validate(row)
+        records = await self._read_turn_records(playthrough)
+        session = self._restore_session(playthrough, records)
+        image_ids = await self._read_snapshot_image_ids(row, playthrough.user_id)
+        return session.snapshot(session.turn, records, image_ids)
+
+    async def _read_snapshot_image_ids(
+        self, row: Mapping[str, Any], owner_id: str,
+    ) -> dict[int, str]:
         jobs = (row.get("scene_images") or {}).get("jobs", {})
         candidates = {
             int(entry): job["image_id"] for entry, job in jobs.items()
             if job.get("status") == "ready" and job.get("image_id")
         }
-        image_ids = set()
-        if candidates:
-            images = await self._images.find(
-                {"owner_id": owner_id, "id": {"$in": list(candidates.values())}}, {"id": 1},
-            ).to_list()
-            image_ids = {image["id"] for image in images}
-        return session.snapshot(session.turn, history, {
-            entry: image_id for entry, image_id in candidates.items() if image_id in image_ids
-        })
+        if not candidates:
+            return {}
+        images = await self._images.find(
+            {"owner_id": owner_id, "id": {"$in": list(candidates.values())}}, {"id": 1},
+        ).to_list()
+        available_ids = {image["id"] for image in images}
+        return {entry: image_id for entry, image_id in candidates.items() if image_id in available_ids}
 
     async def save_if_current(self, owner_id: str, snapshot: SessionSnapshot) -> str:
         assert self._progress is not None
@@ -291,7 +299,7 @@ class MongoSessionStore:
             row = await self._playthroughs.find_one({"_id": row["_id"]})
             if "pending_ending_archive" not in row:
                 return
-        document = ProgressSnapshotDocument.model_validate(row["ending_archive_intent"])
+        document = self._read_ending_archive_intent(row)
         ending = ClearEndingDocument(
             playthrough_id=document.session_id, chapter_id=document.chapter_id,
             ending_code=document.ending, ending_title=document.ending,
@@ -328,17 +336,38 @@ class MongoSessionStore:
                     {"_id": row["_id"], "pending_ending_archive": row["pending_ending_archive"]},
                     {"$set": {"ending_archive_retry_at": datetime.now(UTC)}},
                 )
-                snapshot_data = row.get("ending_archive_intent")
-                if snapshot_data is None:
-                    session = await self._restore(PlaythroughDocument.model_validate(row))
-                    snapshot = await self.read_snapshot(session, row["user_id"])
-                else:
-                    document = ProgressSnapshotDocument.model_validate(snapshot_data)
-                    snapshot = SessionSnapshot.model_validate(document.model_dump())
-                await self.archive_once(row["user_id"], snapshot)
-                await self.delete_for_archived_run(row["user_id"], snapshot)
+                await self._recover_ending_archive(row)
             except Exception:
                 _LOGGER.warning("엔딩 보관 재처리 실패")
+
+    async def _recover_ending_archive(self, row: Mapping[str, Any]) -> None:
+        snapshot_data = row.get("ending_archive_intent")
+        if snapshot_data is None:
+            snapshot = await self._snapshot_from_confirmed_run(row)
+        else:
+            document = self._read_ending_archive_intent(row)
+            snapshot = SessionSnapshot.model_validate(document.model_dump())
+        owner_id = row["user_id"]
+        await self.archive_once(owner_id, snapshot)
+        await self.delete_for_archived_run(owner_id, snapshot)
+
+    @staticmethod
+    def _read_ending_archive_intent(row: Mapping[str, Any]) -> ProgressSnapshotDocument:
+        document = ProgressSnapshotDocument.model_validate(row["ending_archive_intent"])
+        if not document.is_ended or document.ending is None or document.ending != row["state"]["ending"]:
+            raise ValueError("엔딩 보관 기록의 종료 상태가 확정 상태와 다릅니다.")
+        if (
+            document.session_id != row["playthrough_id"]
+            or document.chapter_id != row["chapter_id"]
+            or document.turn != row["state"]["turn"]
+            or document.turn != row["pending_ending_archive"]
+        ):
+            raise ValueError("엔딩 보관 기록의 회차, 챕터 또는 확정 턴이 다릅니다.")
+        if len(document.history) != document.turn or any(
+            entry.turn != turn for turn, entry in enumerate(document.history, start=1)
+        ):
+            raise ValueError("엔딩 보관 기록의 확정 이력이 연속되지 않습니다.")
+        return document
 
     async def _read_confirmed_logs(self, playthrough: PlaythroughDocument) -> list[PlayLogDocument]:
         if playthrough.turn_history is not None:
@@ -352,7 +381,16 @@ class MongoSessionStore:
             raise ValueError("저장할 로그의 챕터가 다릅니다.")
         return logs
 
+    async def _read_turn_records(self, playthrough: PlaythroughDocument) -> list[TurnRecord]:
+        return [_turn_record(log) for log in await self._read_confirmed_logs(playthrough)]
+
     async def _restore(self, playthrough: PlaythroughDocument) -> GameSession:
+        records = await self._read_turn_records(playthrough)
+        return self._restore_session(playthrough, records)
+
+    def _restore_session(
+        self, playthrough: PlaythroughDocument, records: Sequence[TurnRecord],
+    ) -> GameSession:
         session = GameSession(
             playthrough.playthrough_id,
             self._chapters[playthrough.chapter_id],
@@ -371,7 +409,6 @@ class MongoSessionStore:
         if playthrough.scene_images is not None:
             session.scene_entry_turn = playthrough.scene_images.current_entry_turn
         session.ending = playthrough.state["ending"]
-        records = [_turn_record(log) for log in await self._read_confirmed_logs(playthrough)]
         opening = session.first_scene.report if isinstance(session.first_scene, StartResponse) else None
         session.restore_reports(opening, [
             ReportRecord(
