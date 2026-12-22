@@ -245,9 +245,9 @@ class MongoSessionStore:
             raise SessionNotFound
         if row["state"]["turn"] != session.turn or row["chapter_id"] != session.chapter.chapter_id:
             raise ValueError("저장할 회차의 확정 상태가 다릅니다.")
-        return await self._snapshot_from_confirmed_run(row)
+        return await self._take_snapshot_from_playthrough(row)
 
-    async def _snapshot_from_confirmed_run(self, row: Mapping[str, Any]) -> SessionSnapshot:
+    async def _take_snapshot_from_playthrough(self, row: Mapping[str, Any]) -> SessionSnapshot:
         playthrough = PlaythroughDocument.model_validate(row)
         records = await self._read_turn_records(playthrough)
         session = self._restore_session(playthrough, records)
@@ -343,7 +343,7 @@ class MongoSessionStore:
     async def _recover_ending_archive(self, row: Mapping[str, Any]) -> None:
         snapshot_data = row.get("ending_archive_intent")
         if snapshot_data is None:
-            snapshot = await self._snapshot_from_confirmed_run(row)
+            snapshot = await self._take_snapshot_from_playthrough(row)
         else:
             document = self._read_ending_archive_intent(row)
             snapshot = SessionSnapshot.model_validate(document.model_dump())
