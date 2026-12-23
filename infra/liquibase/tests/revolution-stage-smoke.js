@@ -22,16 +22,16 @@ function seedRevolutionSources() {
 
 function assertRevolutionStages(applied) {
     const rows = sources.find({chapter_id: chapter}).sort({sequence: 1}).toArray();
-    assert.eq(stages.length, rows.length);
+    assert.strictEqual(stages.length, rows.length);
     rows.forEach((row, index) => {
-        assert.eq("Original title " + (index + 1), row.title);
+        assert.strictEqual("Original title " + (index + 1), row.title);
         if (applied || index === 0) {
-            assert.eq(stages[index], row.stage);
+            assert.strictEqual(stages[index], row.stage);
         } else {
             assert(!Object.hasOwn(row, "stage"));
         }
-        assert.eq(applied && index !== 0, Object.hasOwn(row, "stage_backfilled_by_108"));
+        assert.strictEqual(applied && index !== 0, Object.hasOwn(row, "stage_backfilled_by_108"));
     });
     assert(!Object.hasOwn(sources.findOne({source_id: "unrelated"}), "stage"));
-    assert.eq(applied ? 1 : 0, db.DATABASECHANGELOG.countDocuments({id: "108-revolution-source-stages"}));
+    assert.strictEqual(applied ? 1 : 0, db.DATABASECHANGELOG.countDocuments({id: "108-revolution-source-stages"}));
 }
