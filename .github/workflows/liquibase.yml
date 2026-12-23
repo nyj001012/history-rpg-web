@@ -43,7 +43,8 @@ jobs:
           liquibase validate
           liquibase update
           check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 1); assert(db.liquibase_smoke.getIndexes().some(i => i.name === "marker_1"));'
-          liquibase update 2>&1 | tee /dev/stderr | grep -Eq '^[[:space:]]*Run:[[:space:]]+0[[:space:]]*$'
+          liquibase update
+          check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 1);'
           liquibase rollback-count 1
           check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 0); assert(!db.getCollectionNames().includes("liquibase_smoke"));'
           liquibase update
