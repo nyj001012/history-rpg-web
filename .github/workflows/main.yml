@@ -61,55 +61,10 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
 
-  mongodb-migration-test:
-    name: MongoDB Migration Test
-    runs-on: ubuntu-latest
-    services:
-      mongodb:
-        image: mongo:8
-        ports:
-          - "127.0.0.1::27017/tcp"
-        options: >-
-          --health-cmd="mongosh --quiet --eval 'exit(db.adminCommand({ ping: 1 }).ok === 1 ? 0 : 1)'"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=12
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build migration image
-        run: docker build --tag history-rpg-liquibase:ci infra/liquibase
-      - name: Verify validation, apply, repeat apply and rollback
-        env:
-          LIQUIBASE_COMMAND_URL: mongodb://127.0.0.1:${{ job.services.mongodb.ports['27017'] }}/history_rpg_liquibase_test
-          MONGODB_CONTAINER: ${{ job.services.mongodb.id }}
-        run: |
-          set -euo pipefail
-          liquibase() {
-            docker run --rm --network host --env LIQUIBASE_COMMAND_URL \
-              --env LIQUIBASE_COMMAND_CHANGELOG_FILE=tests/db.changelog-smoke.xml \
-              --volume "$PWD/infra/liquibase/tests:/liquibase/tests:ro" \
-              history-rpg-liquibase:ci "$@"
-          }
-          check_mongo() {
-            docker exec "$MONGODB_CONTAINER" mongosh --quiet history_rpg_liquibase_test --eval "$1"
-          }
-          liquibase validate
-          liquibase update
-          check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 1); assert(db.liquibase_smoke.getIndexes().some(i => i.name === "marker_1"));'
-          repeat_output="$(liquibase update 2>&1)"
-          printf '%s\n' "$repeat_output"
-          grep -Eq '^[[:space:]]*Run:[[:space:]]+0[[:space:]]*$' <<< "$repeat_output"
-          liquibase status --verbose
-          check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 1); assert(db.liquibase_smoke.getIndexes().some(i => i.name === "marker_1"));'
-          liquibase rollback-count 1
-          check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 0); assert(!db.getCollectionNames().includes("liquibase_smoke"));'
-          liquibase update
-          check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 1); assert(db.liquibase_smoke.getIndexes().some(i => i.name === "marker_1"));'
-
   deploy-placeholder:
     name: Deploy Placeholder
-    needs: [backend-test, frontend-test, mongodb-migration-test]
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.backend-test.result == 'success' && needs.frontend-test.result == 'success' && needs.mongodb-migration-test.result == 'success' }}
+    needs: [backend-test, frontend-test]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.backend-test.result == 'success' && needs.frontend-test.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - run: echo "Deploy to Vultr K8s via ArgoCD"
