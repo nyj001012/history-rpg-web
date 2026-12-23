@@ -6,12 +6,14 @@ import httpx
 from pydantic import ValidationError
 
 from ..application.gm_turn import GMProviderError, GMTurnContext
+from ..application.opening import OpeningContext
 from ..config import OpenAISettings
-from ..domain.chapter.constants import CHAPTERS
 from ..schemas.gm import GMDecision
 from ..schemas.persona import Opening
 from collections.abc import Awaitable, Callable
-from .gm_prompts import GM_SYSTEM_INSTRUCTION, OPENING_SYSTEM_INSTRUCTION, serialize_context
+from .gm_prompts import (
+    GM_SYSTEM_INSTRUCTION, OPENING_SYSTEM_INSTRUCTION, serialize_context, serialize_opening_context,
+)
 
 GMTransport = Callable[[str, str], Awaitable[str]]
 
@@ -34,17 +36,10 @@ class OpenAICompatibleProvider:
     transport: GMTransport
     timeout_seconds: float
 
-    async def generate_opening(self, chapter_id: str, persona_input: str | None) -> Opening:
-        context = json.dumps(
-            {
-                "chapter_id": chapter_id,
-                "background": CHAPTERS[chapter_id].opening,
-                "persona_input": persona_input,
-            },
-            ensure_ascii=False,
-        )
+    async def generate_opening(self, context: OpeningContext) -> Opening:
+        context_json = serialize_opening_context(context)
         async with asyncio.timeout(self.timeout_seconds):
-            response = await self.transport(OPENING_SYSTEM_INSTRUCTION, context)
+            response = await self.transport(OPENING_SYSTEM_INSTRUCTION, context_json)
         return Opening.model_validate_json(_strip_code_fence(response))
 
     async def make_decision(self, context: GMTurnContext) -> GMDecision:

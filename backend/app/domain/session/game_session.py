@@ -8,6 +8,7 @@ from ...schemas.persona import InitialStats, Opening, Persona, PersonaAttribute,
 from ...schemas.responses import StartResponse, GameTurn
 from .scene_record import RecordedStart, RecordedTurn
 from ..chapter.config import ChapterConfig
+from ..chapter.story_arc import source_position
 from .constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
 from .exceptions import SessionEnded
 from .snapshot import HistoryEntry, SessionSnapshot
@@ -165,9 +166,8 @@ class GameSession:
     def ends_part(self, previous_turn: int, previous_scene: int, sources: Sequence[str]) -> bool:
         if not sources or previous_scene == self.scene_id:
             return False
-        steps = max(1, self.chapter.max_turn - 1)
-        previous = round((previous_turn - 1) * (len(sources) - 1) / steps)
-        current = round((self.turn - 1) * (len(sources) - 1) / steps)
+        previous = source_position(previous_turn, self.chapter.max_turn, len(sources))
+        current = source_position(self.turn, self.chapter.max_turn, len(sources))
         return current > previous and sources[current] != sources[previous]
 
     def apply_decision(

@@ -219,6 +219,7 @@ export function hasChatScenario(chapterId: string) {
 }
 
 const BACKEND_CHAPTER_MAP = { 'french-revolution': 'ch1_revolution' } as const;
+const BACKEND_OPENING_SETTINGS = { ch1_revolution: '1789년 5월 4일' } as const;
 
 type StatName = '신뢰도' | (typeof statTypes)[number]['name'];
 
@@ -737,7 +738,8 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
     ? BACKEND_CHAPTER_MAP[chapter.id as keyof typeof BACKEND_CHAPTER_MAP]
     : undefined;
   const usesBackend = backendChapterId !== undefined;
-  const game = useBackendGame(backendChapterId, scenario?.setting);
+  const openingSetting = backendChapterId ? BACKEND_OPENING_SETTINGS[backendChapterId] : undefined;
+  const game = useBackendGame(backendChapterId, openingSetting);
   const [draft, setDraft] = useState('');
   const [conversation, dispatch] = useReducer(updateConversation, usesBackend ? undefined : scenario, startConversation);
   const { reveal, interruptCount, turnCount } = conversation;

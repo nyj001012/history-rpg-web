@@ -1,14 +1,19 @@
 from .config import ChapterConfig
+from .story_arc import REVOLUTION_OPENING_DATE
 
 
 CHAPTERS = {
     "ch1_revolution": ChapterConfig(
         chapter_id="ch1_revolution",
         opening=(
-            "1789년 파리, 바스티유 앞에서 군중이 모여듭니다. "
-            "성문을 지키는 병사와 군중 대표가 마주 선 사이로 작은 쪽지가 당신 발밑에 떨어집니다."
+            "1789년 5월 4일 저녁, 파리의 빵집 앞에 아직 줄이 남아 있습니다. "
+            "내일 베르사유에서 삼부회가 열린다는 소식이 퍼졌지만, "
+            "사람들은 회의에서 누구의 목소리를 들어 줄지 알 수 없습니다. "
+            "이웃들이 빵값과 일감을 걱정하며 저마다 들은 소문을 나눕니다."
         ),
-        choices=("쪽지를 살핀다", "군중 대표에게 말을 건다", "한 걸음 물러서서 상황을 지켜본다"),
+        choices=("빵집 앞 사람들의 사정을 듣는다", "삼부회 소식을 확인하러 인쇄소에 들른다",
+                 "이웃과 함께 구역 대표에게 전할 요구를 정리한다"),
+        opening_date=REVOLUTION_OPENING_DATE,
         image_era="프랑스 혁명기, 1789년",
         image_place="프랑스 파리",
         image_style_id="stained-glass",

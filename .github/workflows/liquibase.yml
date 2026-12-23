@@ -40,12 +40,18 @@ jobs:
           check_mongo() {
             docker exec "$MONGODB_CONTAINER" mongosh --quiet history_rpg_liquibase_test --eval "$1"
           }
+          fixture="$(cat infra/liquibase/tests/revolution-stage-smoke.js)"
+          check_mongo "$fixture"$'\n''seedRevolutionSources();'
           liquibase validate
           liquibase update
           check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 1); assert(db.liquibase_smoke.getIndexes().some(i => i.name === "marker_1"));'
+          check_mongo "$fixture"$'\n''assertRevolutionStages(true);'
           liquibase update
           check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 1);'
-          liquibase rollback-count 1
+          check_mongo "$fixture"$'\n''assertRevolutionStages(true);'
+          liquibase rollback-count 2
           check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 0); assert(!db.getCollectionNames().includes("liquibase_smoke"));'
+          check_mongo "$fixture"$'\n''assertRevolutionStages(false);'
           liquibase update
           check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 1); assert(db.liquibase_smoke.getIndexes().some(i => i.name === "marker_1"));'
+          check_mongo "$fixture"$'\n''assertRevolutionStages(true);'

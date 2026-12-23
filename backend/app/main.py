@@ -26,7 +26,7 @@ from .infrastructure.openai_compatible import (
     create_openai_compatible_client,
     create_openai_compatible_transport,
 )
-from .infrastructure.historical_source_store import HistoricalSourceStore
+from .infrastructure.historical_source_store import HistoricalSourceStore, opening_sources, turn_sources
 from .infrastructure.openai_images import (
     OpenAISceneImageGenerator,
     load_scene_instruction,
@@ -188,9 +188,9 @@ def create_app(
                 raise HTTPException(
                     status_code=503, detail="챕터 설정을 일시적으로 조회할 수 없습니다.",
                 ) from None
-        opening = await get_opening(
-            chapter, body.persona_input, request.app.state.opening_provider
-        )
+        opening_provider = request.app.state.opening_provider
+        sources = await opening_sources(request.app.state.historical_sources, chapter.chapter_id) if opening_provider else ()
+        opening = await get_opening(chapter, body.persona_input, opening_provider, sources)
         service: SceneImageService | None = request.app.state.scene_images
         guest = request.cookies.get(GUEST_COOKIE)
         owner_id = await service.store.find_guest(guest) if service else store.find_guest(guest)
@@ -264,14 +264,11 @@ def create_app(
                 session.require_active()
                 source_store: HistoricalSourceStore | None = request.app.state.historical_sources
                 previous_turn, previous_scene = session.turn, session.scene_id
-                sources = ()
-                if source_store is not None:
-                    try:
-                        sources = await source_store.find_for_turn(
-                            session.chapter.chapter_id, session.turn, session.chapter.max_turn
-                        )
-                    except Exception as error:
-                        _LOGGER.warning("역사 사료 조회 실패 (%s)", type(error).__name__)
+                source_window = await turn_sources(source_store, session.chapter, session.turn)
+                opening_narrative = (
+                    session.first_scene.narrative
+                    if previous_turn == 1 and session.first_scene is not None else None
+                )
                 result = await get_gm_decision(
                     GMTurnContext(
                         chapter_id=session.chapter.chapter_id,
@@ -282,7 +279,9 @@ def create_app(
                         scene_id=session.scene_id,
                         recent_history=tuple(session.recent_history),
                         player_input=body.player_input,
-                        historical_sources=sources,
+                        historical_sources=source_window.sources,
+                        focus_source=source_window.focus,
+                        opening_narrative=opening_narrative,
                     ),
                     provider,
                 )

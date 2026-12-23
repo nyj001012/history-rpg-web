@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 from pymongo import AsyncMongoClient
 
+from app.domain.chapter.story_arc import stage_for_source
 from app.domain.documents import COLLECTION_HISTORICAL_SOURCES
 from app.infrastructure.seed_historical_sources import (
     DEFAULT_SEEDS_DIR,
@@ -23,6 +24,11 @@ def test_load_revolution_seeds():
         f"ch1_revolution_src_{sequence:03d}" for sequence in range(1, 13)
     ]
     assert {source.chapter_id for source in sources} == {"ch1_revolution"}
+    assert [source.stage for source in sources] == [
+        "setup", "setup", "development", "development", "development", "development",
+        "crisis", "crisis", "crisis", "climax", "resolution", "resolution",
+    ]
+    assert all(source.stage == stage_for_source(source.chapter_id, source.sequence) for source in sources)
     sort_keys = [source.event_sort_key for source in sources]
     assert sort_keys == sorted(sort_keys)
     assert all(source.citations for source in sources)

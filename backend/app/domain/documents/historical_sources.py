@@ -3,6 +3,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 
+from ..chapter.story_arc import NarrativeStage
+
+
 class SourceCitation(BaseModel):
     source_name: str = Field(min_length=1)
     author: str | None = None
@@ -22,6 +25,7 @@ class HistoricalSourceDocument(BaseModel):
     source_id: str = Field(min_length=1)
     chapter_id: str = Field(min_length=1)
     sequence: int = Field(gt=0, strict=True)
+    stage: NarrativeStage | None = None
     event_date_label: str = Field(min_length=1)
     event_sort_key: str = Field(min_length=1)
     title: str = Field(min_length=1)
