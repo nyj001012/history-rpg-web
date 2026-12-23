@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:mongodb="http://www.liquibase.org/xml/ns/mongodb"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="
+      http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd
+      http://www.liquibase.org/xml/ns/mongodb http://www.liquibase.org/xml/ns/mongodb/liquibase-mongodb-latest.xsd">
+    <include file="../changelog/db.changelog.xml" relativeToChangelogFile="true"/>
+    <changeSet id="smoke-create-index" author="history-rpg" runInTransaction="false">
+        <mongodb:runCommand>
+            <mongodb:command>{"createIndexes":"liquibase_smoke","indexes":[{"key":{"marker":1},"name":"marker_1"}]}</mongodb:command>
+        </mongodb:runCommand>
+        <rollback>
+            <mongodb:runCommand>
+                <mongodb:command>{"drop":"liquibase_smoke"}</mongodb:command>
+            </mongodb:runCommand>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

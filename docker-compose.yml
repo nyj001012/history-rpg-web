@@ -17,10 +17,20 @@ services:
     volumes:
       - mongodb_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test: ["CMD", "mongosh", "--host", "mongodb", "--quiet", "--eval", "exit(db.adminCommand({ ping: 1 }).ok === 1 ? 0 : 1)"]
       interval: 5s
       timeout: 5s
       retries: 12
+
+  liquibase:
+    build: ./infra/liquibase
+    profiles: ["migration"]
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    environment:
+      LIQUIBASE_COMMAND_URL:
+    command: ["status", "--verbose"]
 
 volumes:
   redis_data:
