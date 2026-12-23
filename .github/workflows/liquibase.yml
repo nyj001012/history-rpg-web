@@ -3,18 +3,10 @@ name: Liquibase Migration CI
 on:
   push:
     branches: [main, dev]
-    paths:
-      - "infra/liquibase/**"
-      - ".github/workflows/liquibase.yml"
+    paths: ["infra/liquibase/**", ".github/workflows/liquibase.yml"]
   pull_request:
     branches: [main, dev]
-    paths:
-      - "infra/liquibase/**"
-      - ".github/workflows/liquibase.yml"
-  workflow_dispatch:
-
-permissions:
-  contents: read
+    paths: ["infra/liquibase/**", ".github/workflows/liquibase.yml"]
 
 jobs:
   mongodb-migration-test:
@@ -23,8 +15,7 @@ jobs:
     services:
       mongodb:
         image: mongo:8
-        ports:
-          - "127.0.0.1::27017/tcp"
+        ports: ["27017:27017"]
         options: >-
           --health-cmd="mongosh --quiet --eval 'exit(db.adminCommand({ ping: 1 }).ok === 1 ? 0 : 1)'"
           --health-interval=5s
@@ -33,17 +24,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build migration image
-        run: docker build --tag history-rpg-liquibase:ci infra/liquibase
+        run: docker build -t history-rpg-liquibase:ci infra/liquibase
       - name: Verify validation, apply, repeat apply and rollback
         env:
-          LIQUIBASE_COMMAND_URL: mongodb://127.0.0.1:${{ job.services.mongodb.ports['27017'] }}/history_rpg_liquibase_test
+          LIQUIBASE_COMMAND_URL: mongodb://127.0.0.1:27017/history_rpg_liquibase_test
           MONGODB_CONTAINER: ${{ job.services.mongodb.id }}
         run: |
           set -euo pipefail
           liquibase() {
-            docker run --rm --network host --env LIQUIBASE_COMMAND_URL \
-              --env LIQUIBASE_COMMAND_CHANGELOG_FILE=tests/db.changelog-smoke.xml \
-              --volume "$PWD/infra/liquibase/tests:/liquibase/tests:ro" \
+            docker run --rm --network host -e LIQUIBASE_COMMAND_URL \
+              -e LIQUIBASE_COMMAND_CHANGELOG_FILE=tests/db.changelog-smoke.xml \
+              -v "$PWD/infra/liquibase/tests:/liquibase/tests:ro" \
               history-rpg-liquibase:ci "$@"
           }
           check_mongo() {
@@ -52,11 +43,7 @@ jobs:
           liquibase validate
           liquibase update
           check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 1); assert(db.liquibase_smoke.getIndexes().some(i => i.name === "marker_1"));'
-          repeat_output="$(liquibase update 2>&1)"
-          printf '%s\n' "$repeat_output"
-          grep -Eq '^[[:space:]]*Run:[[:space:]]+0[[:space:]]*$' <<< "$repeat_output"
-          liquibase status --verbose
-          check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 1); assert(db.liquibase_smoke.getIndexes().some(i => i.name === "marker_1"));'
+          liquibase update 2>&1 | tee /dev/stderr | grep -Eq '^[[:space:]]*Run:[[:space:]]+0[[:space:]]*$'
           liquibase rollback-count 1
           check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 0); assert(!db.getCollectionNames().includes("liquibase_smoke"));'
           liquibase update

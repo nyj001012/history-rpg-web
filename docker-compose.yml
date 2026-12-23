@@ -25,7 +25,6 @@ services:
   liquibase:
     build: ./infra/liquibase
     profiles: ["migration"]
-    restart: "no"
     depends_on:
       mongodb:
         condition: service_healthy
