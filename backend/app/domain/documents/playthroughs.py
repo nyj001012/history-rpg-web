@@ -16,7 +16,6 @@ class PlaythroughDocument(BaseModel):
     updated_at: datetime
     finished_at: datetime | None = None
     state: dict[str, Any] = Field(default_factory=dict)
-    summarized_memory: str | None = None
     scene_images: PlaythroughSceneImagesDocument | None = None
     run_order: int | None = Field(default=None, ge=1)
     saved_turn: int | None = Field(default=None, ge=1)

@@ -1,5 +1,3 @@
-from typing import Any, Literal
-
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -30,9 +28,5 @@ class HistoricalSourceDocument(BaseModel):
     event_sort_key: str = Field(min_length=1)
     title: str = Field(min_length=1)
     summary: str = Field(min_length=1)
-    excerpt: str | None = None
-    source_type: Literal["primary", "secondary", "chronicle"] = "secondary"
     key_figures: list[str] = Field(default_factory=list)
-    tags: list[str] = Field(default_factory=list)
     citations: list[SourceCitation] = Field(min_length=1)
-    metadata: dict[str, Any] = Field(default_factory=dict)

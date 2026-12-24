@@ -13,7 +13,6 @@ class ClearEndingDocument(BaseModel):
     ending_code: str
     ending_title: str
     final_stats: dict[str, Any] = Field(default_factory=dict)
-    real_history_diff: str
     cleared_at: datetime
     user_id: str | None = None
     ending_scene_entry_turn: SceneEntryTurn | None = None
