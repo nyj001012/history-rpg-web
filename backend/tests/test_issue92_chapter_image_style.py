@@ -253,7 +253,7 @@ def play_without_images(client, monkeypatch):
     assert_unavailable(opening["scene_image"], 1)
     advanced = turn(client, opening["session_id"])
     assert (advanced["turn"], advanced["scene_id"]) == (2, 2)
-    assert_unavailable(advanced["scene_image"], 2)
+    assert_unavailable(advanced["scene_image"], 1)
     return opening["session_id"]
 
 
@@ -272,7 +272,8 @@ def test_be_92_05_disabled_generator_does_not_need_style_lookup(database, monkey
         assert images.get("next_work_at") is None
 
 
-def test_be_92_06_chapter_updates_do_not_change_existing_work(database, prompts):
+def test_be_92_06_chapter_updates_do_not_change_existing_work(database, prompts, seed_image_stages):
+    seed_image_stages(database, {2: "development"})
     register(database)
     generator = Generator()
     new_opening = candidate(scene_id=1, narrative="A newly started session.")
@@ -313,12 +314,14 @@ def test_be_92_06_chapter_updates_do_not_change_existing_work(database, prompts)
         assert database.playthroughs.count_documents({}) == 2
 
 
-def test_be_92_07_only_committed_scene_transitions_enqueue_work(database, prompts, monkeypatch):
+def test_be_92_07_only_committed_scene_transitions_enqueue_work(database, prompts, monkeypatch, seed_image_stages):
+    seed_image_stages(database, {3: "development"})
     register(database)
     generator = Generator()
     transition = decision(scene_id=2)
     app = app_with(generator, turns=[
-        decision(scene_id=1), transition, transition, decision(scene_id=2, ending="test_ending"),
+        decision(scene_id=1), transition, transition,
+        decision(scene_id=2, ending="test_ending", narrative="마지막 선택의 결과가 펼쳐진다."),
     ])
     with TestClient(app, raise_server_exceptions=False) as client:
         session = launch(client).json()["session_id"]
@@ -349,12 +352,13 @@ def test_be_92_07_only_committed_scene_transitions_enqueue_work(database, prompt
         assert turn(client, session, "이동한다")["scene_entry_turn"] == 3
         assert finished(client, session, 3)["status"] == "ready"
         terminal = turn(client, session)
-        assert terminal["ending_scene_entry_turn"] == 3
+        assert terminal["ending_scene_entry_turn"] == 4
+        assert finished(client, session, 4)["status"] == "ready"
         record = image_record(database, session)
-        assert record["current_entry_turn"] == 3
-        assert set(record["jobs"]) == {"1", "3"}
+        assert record["current_entry_turn"] == 4
+        assert set(record["jobs"]) == {"1", "3", "4"}
         assert record["jobs"]["3"]["input"]["image_style_id"] == INK
-    assert len(generator.calls) == 2
+    assert len(generator.calls) == 3
 
 
 @pytest.mark.parametrize("style", [MISSING, None, "missing-style"], ids=["legacy", "null", "unknown"])
@@ -411,7 +415,8 @@ def test_be_92_08_existing_queued_job_without_style_uses_code_default(database, 
     {"image_style_id": "absent-style"},
     {"chapter_id": "removed-chapter"},
 ], ids=["null", "invalid", "unavailable", "removed"])
-def test_be_92_09_bad_queued_job_does_not_touch_other_results(database, prompts, monkeypatch, changes):
+def test_be_92_09_bad_queued_job_does_not_touch_other_results(database, prompts, monkeypatch, changes, seed_image_stages):
+    seed_image_stages(database, {2: "development"})
     register(database)
     with TestClient(app_with(Generator(), turns=[decision(scene_id=2)])) as client:
         session = launch(client).json()["session_id"]
@@ -443,7 +448,8 @@ def test_be_92_09_bad_queued_job_does_not_touch_other_results(database, prompts,
     assert not cache_reads and not restarted.calls
 
 
-def test_be_92_10_provider_uses_saved_style_and_cache_uses_body(database, prompts, monkeypatch):
+def test_be_92_10_provider_uses_saved_style_and_cache_uses_body(database, prompts, monkeypatch, seed_image_stages):
+    seed_image_stages(database, {2: "development"})
     _write_style(prompts[0] / "styles" / "ink-alias.md", INK_TEXT)
     register(database)
     requests = []
@@ -521,6 +527,7 @@ def test_be_92_11_claim_recovery_and_completed_reads_ignore_bad_style(database, 
         archived = launch(client).json()["session_id"]
         assert finished(client, archived, 1)["status"] == "ready"
         turn(client, archived)
+        assert finished(client, archived, 2)["status"] == "ready"
         cookie = client.cookies.get(COOKIE)
     blocked = Generator(blocked=True)
     with TestClient(
@@ -558,7 +565,8 @@ def test_be_92_11_claim_recovery_and_completed_reads_ignore_bad_style(database, 
             assert image_record(database, session)["jobs"]["1"]["image_id"] == f"recovery-{session}"
         else:
             assert result == {"entry_turn": 1, "status": "fallback", "reason": "generation_failed"}
-        ready = finished(client, archived, 1)
+        assert finished(client, archived, 1)["status"] == "ready"
+        ready = finished(client, archived, 2)
         assert ready["status"] == "ready"
         content = client.get(ready["image_url"])
         assert (content.status_code, content.content) == (200, PNG)

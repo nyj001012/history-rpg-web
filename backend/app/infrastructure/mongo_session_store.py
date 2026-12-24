@@ -15,6 +15,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from ..domain.chapter.config import ChapterConfig
 from ..domain.chapter.constants import CHAPTERS
+from ..domain.chapter.story_arc import NarrativeStage
 from ..domain.chapter.image_style import ChapterImageStyleSelection, ImageStyleId, Invalid, Unregistered, Valid
 from ..domain.documents import (
     COLLECTION_CHAPTERS,
@@ -78,6 +79,8 @@ def _session_state(session: GameSession) -> dict[str, Any]:
            if session.first_scene is not None else {}),
         "current_trust": session.current_trust,
         "scene_id": session.scene_id,
+        "scene_entry_turn": session.scene_entry_turn,
+        "image_stage": session.image_stage,
         "ending": session.ending,
     }
 
@@ -94,6 +97,7 @@ def _play_log(record: TurnRecord, created_at: datetime) -> PlayLogDocument:
         trust_delta=response.trust_delta,
         scene_id=response.scene_id,
         asset_key=response.asset_key,
+        scene_entry_turn=record.scene_entry_turn,
         choices=response.choices,
         payload=response.model_dump(include={"current_trust", "ending", "persona", "stats", "report"}),
         created_at=created_at,
@@ -105,6 +109,7 @@ def _turn_record(log: PlayLogDocument) -> TurnRecord:
     return TurnRecord(
         turn=log.turn_number,
         player_input=log.player_input,
+        scene_entry_turn=log.scene_entry_turn,
         response=model(
             **({"report": log.payload["report"]} if "report" in log.payload else {}),
             session_id=log.playthrough_id,
@@ -252,7 +257,12 @@ class MongoSessionStore:
         records = await self._read_turn_records(playthrough)
         session = self._restore_session(playthrough, records)
         image_ids = await self._read_snapshot_image_ids(row, playthrough.user_id)
-        return session.snapshot(session.turn, records, image_ids)
+        existing_entries = sorted(
+            job.key.entry_turn for job in playthrough.scene_images.jobs.values()
+        ) if playthrough.scene_images is not None else []
+        return session.snapshot(
+            session.turn, records, image_ids, existing_image_entries=existing_entries,
+        )
 
     async def _read_snapshot_image_ids(
         self, row: Mapping[str, Any], owner_id: str,
@@ -406,8 +416,14 @@ class MongoSessionStore:
                 **first_scene, "persona": session.persona
             })
         session.scene_id = playthrough.state["scene_id"]
-        if playthrough.scene_images is not None:
+        if "scene_entry_turn" in playthrough.state:
+            session.scene_entry_turn = playthrough.state["scene_entry_turn"]
+        elif playthrough.scene_images is not None:
             session.scene_entry_turn = playthrough.scene_images.current_entry_turn
+        if session.turn > 1 or "image_stage" in playthrough.state:
+            session.image_stage = TypeAdapter(NarrativeStage | None).validate_python(
+                playthrough.state.get("image_stage"),
+            )
         session.ending = playthrough.state["ending"]
         opening = session.first_scene.report if isinstance(session.first_scene, StartResponse) else None
         session.restore_reports(opening, [
@@ -428,7 +444,7 @@ class MongoSessionStore:
         state = _session_state(session)
         logs = [_play_log(record, now).model_dump() for record in records]
         changes: dict[str, Any] = {"state": state, "updated_at": now}
-        entry, new_jobs = self._prepare_scene_transitions(session, records, playthrough, changes)
+        entry, new_jobs = self._prepare_scene_image_jobs(session, records, playthrough, changes)
         owner = playthrough.user_id if playthrough.user_id != "anonymous" else None
         ending = self._prepare_turn_ending(session, now, owner, entry, changes)
         match = self._turn_commit_filter(session.session_id, previous_turn)
@@ -464,37 +480,35 @@ class MongoSessionStore:
     def _turn_commit_filter(session_id: str, previous_turn: int) -> dict[str, Any]:
         return {"playthrough_id": session_id, "state.turn": previous_turn}
 
-    def _prepare_scene_transitions(
+    def _prepare_scene_image_jobs(
         self, session: GameSession, records: Sequence[TurnRecord],
         playthrough: PlaythroughDocument, changes: dict[str, Any],
     ) -> tuple[int | None, bool]:
         image_state = playthrough.scene_images
-        entry = None
-        new_jobs = False
-        if image_state is not None:
-            entry = image_state.current_entry_turn
-            raw_style_id = (
-                image_state.image_style_id if "image_style_id" in image_state.model_fields_set
-                else session.chapter.image_style_id
+        if image_state is None:
+            return None, False
+
+        entry = session.scene_entry_turn
+        changes["scene_images.current_entry_turn"] = entry
+        new_entries = [record for record in records if record.scene_entry_turn == record.turn]
+        if not new_entries:
+            return entry, False
+
+        raw_style_id = (
+            image_state.image_style_id if "image_style_id" in image_state.model_fields_set
+            else session.chapter.image_style_id
+        )
+        style_id = ImageStyleId.parse(raw_style_id)
+        enabled = self._scene_images_enabled and style_id is not None and (
+            self._style_available is None or self._style_available(style_id)
+        )
+        for record in new_entries:
+            job = Playthrough.confirm_scene(
+                session, record.turn, record.response.scene_id, record.response.narrative,
+                image_state.appearance, enabled, style_id if enabled else None,
             )
-            style_id = ImageStyleId.parse(raw_style_id)
-            enabled = self._scene_images_enabled and style_id is not None and (
-                self._style_available is None or self._style_available(style_id)
-            )
-            last_scene = playthrough.state["scene_id"]
-            for record in records:
-                scene = record.response.scene_id
-                if scene != last_scene:
-                    entry = record.turn
-                    job = Playthrough.confirm_scene(
-                        session, entry, scene, record.response.narrative,
-                        image_state.appearance, enabled, style_id if enabled else None,
-                    )
-                    changes[f"scene_images.jobs.{entry}"] = job.model_dump()
-                    new_jobs = new_jobs or job.status == "queued"
-                last_scene = scene
-            changes["scene_images.current_entry_turn"] = entry
-        return entry, new_jobs
+            changes[f"scene_images.jobs.{record.turn}"] = job.model_dump()
+        return entry, enabled
 
     async def _save_turns_with_logs(
         self, session: GameSession, logs: list[dict[str, Any]], ending: dict[str, Any] | None,

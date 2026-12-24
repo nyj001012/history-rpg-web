@@ -276,7 +276,7 @@ def test_be_94_01_only_center_advance_with_scene_change_saves(
         document = progress(database, opening)
         if automatic:
             assert current["save"] == {"status": "saved", "operation": "automatic"}
-            assert_snapshot(document["snapshot"], responses, actions, [1, 2])
+            assert_snapshot(document["snapshot"], responses, actions, [1, 1])
         else:
             assert current["save"] == NOT_ATTEMPTED
             assert document == previous
@@ -435,14 +435,15 @@ def test_be_94_07_memory_snapshot_is_independent_of_later_turns(memory):
         store = app.state.game_sessions
         key = (client.cookies[COOKIE], opening["chapter_id"])
         saved_record = store._progress[key].model_dump(mode="json")
-        assert_snapshot(saved_record["snapshot"], responses, actions, [1] * len(responses))
+        assert_snapshot(saved_record["snapshot"], responses, actions, [1, 1, 1, 1, 5, 5])
 
         later = turn(client, opening["session_id"], "저장 이후 행동")
         assert later["turn"] == responses[-1]["turn"] + 1
         assert store._progress[key].model_dump(mode="json") == saved_record
 
 
-def test_be_94_07_full_history_with_ready_and_pending_image_references(database):
+def test_be_94_07_full_history_with_ready_and_pending_image_references(database, seed_image_stages):
+    seed_image_stages(database, {2: "development", 4: "crisis"})
     database.chapters.insert_one({"chapter_id": CHAPTER, "image_style_id": "stained-glass"})
     generator = Generator()
     scenes = [2, 2, 1, 1, 1]
@@ -481,7 +482,7 @@ def test_be_94_07_full_history_with_ready_and_pending_image_references(database)
             archive = database.clear_endings.find_one(run_key(opening))
             assert_snapshot(
                 archive["snapshot"], [*responses, current, final],
-                [*actions, "장면에서 마지막 결정을 내린다"], [1, 2, 2, 4, 4, 4, 4],
+                [*actions, "장면에서 마지막 결정을 내린다"], [1, 2, 2, 4, 4, 4, 7],
                 {1: ready_doc["id"]},
             )
             assert database.scene_images.find_one({"_id": ready_doc["_id"]}) == ready_doc
@@ -557,7 +558,7 @@ def test_be_94_09_archive_final_snapshot_and_conditionally_delete(
         assert database.clear_endings.count_documents(key) == 1
         archive = database.clear_endings.find_one(key)
         assert archive["ending_code"] == ending["ending"]
-        assert_snapshot(archive["snapshot"], [opening, ending], [action], [1, 1 if scene == 1 else 2])
+        assert_snapshot(archive["snapshot"], [opening, ending], [action], [1, 2])
         assert progress(database, opening) == (before if previous == "replacement" else None)
         assert_confirmed(database, ending)
         rejected(save(client, opening), 409, "session_ended")

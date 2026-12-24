@@ -135,7 +135,7 @@ def test_be_101_05_retries_only_the_pending_ending_work(
             assert archive["ending_code"] == ending["ending"]
             assert_snapshot(
                 archive["snapshot"], [opening, ending], [action],
-                [1, 1 if opening["scene_id"] == ending["scene_id"] else 2],
+                [1, 2],
             )
             if published is not None:
                 assert archive == published
@@ -160,7 +160,8 @@ def move_history_to_previous_format(database, key):
 
 
 @pytest.mark.parametrize("missing_turn", [None, 3], ids=["complete", "missing-middle-turn"])
-def test_be_101_06_previous_format_history_for_save_and_archive(database, missing_turn):
+def test_be_101_06_previous_format_history_for_save_and_archive(database, missing_turn, seed_image_stages):
+    seed_image_stages(database, {2: "development", 4: "crisis"})
     database.chapters.insert_one({"chapter_id": CHAPTER, "image_style_id": "stained-glass"})
     decisions = [
         decision(scene_id=scene, narrative=f"확정 지문 {number}",
@@ -202,7 +203,7 @@ def test_be_101_06_previous_format_history_for_save_and_archive(database, missin
         archive = database.clear_endings.find_one(key)
         assert_snapshot(
             archive["snapshot"], [*responses, ending], [*actions, final_action],
-            [1, 2, 2, 4, 4, 4], images,
+            [1, 2, 2, 4, 4, 6], images,
         )
         assert progress(database, opening) is None
         assert list(database.play_logs.find(key).sort("turn_number", 1)) == logs

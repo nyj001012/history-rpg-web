@@ -103,7 +103,7 @@ def test_be02_defaults_and_legacy_settings_ignored(env_file, monkeypatch):
         "", "https://api.openai.com/v1", "gpt-5.4-mini", 20,
     )
     assert (images.model, images.timeout_seconds, images.request_limit) == (
-        "gpt-image-2.6-flare", 60, 3,
+        "gpt-image-2.6-flare", 60, 6,
     )
 
 

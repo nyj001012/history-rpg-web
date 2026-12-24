@@ -13,6 +13,7 @@ from .application.chapter_image_style import (
 )
 from .application.game_save import SaveResultCode, after_turn_confirmed, save_confirmed_turn
 from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
+from .application.historical_sources import source_stage
 from .application.opening import get_opening
 from .application.scene_image_service import SceneImageService
 from .config import OpenAISettings, MongoSettings, SceneImageSettings
@@ -285,8 +286,10 @@ def create_app(
                     ),
                     provider,
                 )
+                focus = source_window.focus
                 result_response = session.apply_decision(
-                    body.player_input, result.decision, is_fallback=result.is_fallback
+                    body.player_input, result.decision, is_fallback=result.is_fallback,
+                    narrative_stage=source_stage(focus) if focus is not None else None,
                 )
                 entry = session.scene_entry_turn
         except SessionNotFound:
@@ -301,16 +304,12 @@ def create_app(
         if save_response.status == "failed":
             _LOGGER.warning("확정 턴 저장 실패 (%s, %s, %s)", session.turn, save_response.operation, save_response.stage)
         result = TurnResponse(**result_response.model_dump(), save=save_response)
+        scene_image: SceneImageStatus = SceneImageFallback(entry_turn=entry, reason="unavailable")
         if service is not None:
             if owner_id is None:
                 return result
             key = SceneImageKeyDocument(session_id=body.session_id, entry_turn=entry)
-            committed_image = await _committed_image_status(service, owner_id, key)
-            if committed_image is None:
-                return result
-            scene_image = committed_image
-        else:
-            scene_image = SceneImageFallback(entry_turn=entry, reason="unavailable")
+            scene_image = await _committed_image_status(service, owner_id, key) or scene_image
         return result.model_copy(update={
             "scene_entry_turn": entry, "scene_image": scene_image,
             "ending_scene_entry_turn": entry if result_response.ending is not None else None,

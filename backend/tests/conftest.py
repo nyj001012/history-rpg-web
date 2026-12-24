@@ -39,3 +39,24 @@ def publish_assets(asset_registry, tmp_path):
             record_asset_generation_result(key, png)
 
     return publish
+
+
+@pytest.fixture
+def seed_image_stages():
+    from app.domain.chapter.constants import CHAPTERS
+    from app.infrastructure.seed_historical_sources import DEFAULT_SEEDS_DIR, load_historical_source_seeds
+
+    def seed(database, entries):
+        chapter_id = "ch1_revolution"
+        chapter = CHAPTERS[chapter_id]
+        template = load_historical_source_seeds(DEFAULT_SEEDS_DIR / f"{chapter_id}.json")[0]
+        stage = "setup"
+        rows = []
+        for sequence in range(1, chapter.max_turn + 1):
+            # One source per input turn makes each fixture boundary deterministic.
+            stage = entries.get(sequence + 1, stage)
+            row = template.model_dump()
+            row.update(source_id=f"fixture_{sequence}", sequence=sequence, stage=stage)
+            rows.append(row)
+        database.historical_sources.insert_many(rows)
+    return seed

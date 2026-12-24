@@ -251,3 +251,31 @@ test('FE-02 대기 엔딩만 갱신하고 다시 열면 저장된 장면을 표�
   await expect(loaded(page, pendingId, 2)).toHaveCount(0);
   await expect(loaded(page, storedId, 3)).toHaveCount(0);
 });
+
+test('FE-110 같은 이미지 키의 진행 응답 뒤에도 조회가 끝난 이미지를 표시한다', async ({ page }) => {
+  await page.clock.install();
+  let reads = 0;
+  await page.route(`**${statusPath(sessionId, 1)}`, (route) => {
+    reads += 1;
+    return route.fulfill({ json: { session_id: sessionId, scene_image: ready(sessionId, 1) } });
+  });
+  await page.route('**/api/game/turn', (route) => route.fulfill({
+    json: {
+      ...initial, turn: 2, scene_id: 2, narrative: nextNarrative, choices: [nextChoice],
+      asset_key: 'ch1_revolution_scene_02', tendency: 'moderate', trust_delta: 0, ending: null,
+      scene_entry_turn: 1, scene_image: null,
+    },
+  }));
+  await serveImage(page, sessionId, 1);
+  await startGame(page, { scene_entry_turn: 1, scene_image: pending(1) });
+  await expect(generationStatus(page)).toBeVisible();
+  await page.clock.runFor(2_500);
+  await expect(loaded(page, sessionId, 1)).toHaveJSProperty('naturalWidth', 1);
+
+  await page.getByRole('button', { name: openingChoice, exact: true }).click();
+  await expect(page.getByText(nextNarrative, { exact: true })).toBeVisible();
+  await expect(loaded(page, sessionId, 1)).toBeVisible();
+  await expect(fallbackCard(page)).toHaveCount(0);
+  await page.clock.runFor(4_500);
+  expect(reads).toBe(1);
+});
