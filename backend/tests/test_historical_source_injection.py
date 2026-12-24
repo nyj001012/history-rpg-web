@@ -41,7 +41,7 @@ class Collection:
     def __init__(self, rows):
         self.rows = rows
 
-    def find(self, query):
+    def find(self, query, projection=None):
         rows = [row for row in self.rows if row["chapter_id"] == query["chapter_id"]]
         if "sequence" in query:
             rows = [row for row in rows if row["sequence"] in query["sequence"]["$in"]]
@@ -82,6 +82,16 @@ def test_opening_reads_only_first_two_rows_and_accepts_pre_migration_documents(s
     assert all(source.stage is None for source in opening)
 
 
+def test_invalid_opening_stage_uses_bundled_sources(sources):
+    from app.infrastructure.historical_source_store import HistoricalSourceStore, opening_sources
+
+    rows = [source.model_dump() for source in sources]
+    rows[0]["stage"] = "resolution"
+    store = HistoricalSourceStore({COLLECTION_HISTORICAL_SOURCES: Collection(rows)})
+
+    assert asyncio.run(opening_sources(store, CHAPTER)) == tuple(sources[:2])
+
+
 @pytest.mark.parametrize("mode", ["connected", "offline", "error"])
 def test_b10_turn_sources(mode, sources, monkeypatch, caplog):
     monkeypatch.setenv("DB_URI", "")
@@ -90,8 +100,8 @@ def test_b10_turn_sources(mode, sources, monkeypatch, caplog):
     app = main.create_app(gm_transport=gm)
     capture = AsyncMock(wraps=main.get_gm_decision)
     monkeypatch.setattr(main, "get_gm_decision", capture)
-    expected = tuple(sources[4:7] if mode == "connected" else sources[:3])
-    focus = expected[1] if mode == "connected" else expected[0]
+    expected = tuple(sources[:3])
+    focus = expected[0]
     store = AsyncMock()
     store.find_for_turn.return_value = HistoricalSourceWindow(expected, focus)
     if mode == "error":
@@ -118,7 +128,7 @@ def test_b10_turn_sources(mode, sources, monkeypatch, caplog):
     opening = asyncio.run(run())
     if mode != "offline":
         store.find_for_turn.assert_awaited_once_with(
-            CHAPTER, opening["turn"], main.CHAPTERS[CHAPTER].max_turn
+            CHAPTER, opening["turn"] + 1, opening["max_turn"]
         )
     if mode == "error":
         assert any(r.name == "app.infrastructure.historical_source_store" and r.levelno == logging.WARNING for r in caplog.records)
@@ -139,4 +149,61 @@ def test_b10_turn_sources(mode, sources, monkeypatch, caplog):
             "citations": [c.source_name for c in s.citations],
         }
         for s in expected
+    ]
+
+
+@pytest.mark.parametrize("corrupt", [None, "missing", "wrong-sequence", "wrong-stage"])
+def test_revolution_store_and_bundled_sources_share_pacing(sources, corrupt):
+    from app.domain.chapter.constants import CHAPTERS
+    from app.infrastructure.historical_source_store import HistoricalSourceStore, turn_sources
+
+    rows = [source.model_dump() for source in reversed(sources)]
+    if corrupt == "missing":
+        rows.pop()
+    if corrupt == "wrong-sequence":
+        rows[0]["sequence"] = 99
+    if corrupt == "wrong-stage":
+        rows[0]["stage"] = "setup"
+    store = HistoricalSourceStore({COLLECTION_HISTORICAL_SOURCES: Collection(rows)})
+
+    async def compare():
+        for turn_number, expected_center in ((2, 1), (3, 2), (5, 3), (21, 8), (42, 12)):
+            stored = await turn_sources(store, CHAPTERS[CHAPTER], turn_number)
+            bundled = await turn_sources(None, CHAPTERS[CHAPTER], turn_number)
+            assert stored == bundled
+            assert stored.focus.sequence == expected_center
+
+    asyncio.run(compare())
+
+
+@pytest.mark.parametrize("connected", [False, True], ids=["bundled", "stored"])
+def test_revolution_auto_save_requires_both_source_and_scene_to_advance(sources, monkeypatch, connected):
+    from app.infrastructure.historical_source_store import HistoricalSourceStore
+
+    monkeypatch.setenv("DB_URI", "")
+    scenes = [2, 2, 2, 3, 3]
+    gm = FakeGMTransport(*(decision(scene_id=scene) for scene in scenes))
+    app = main.create_app(gm_transport=gm)
+    rows = [source.model_dump() for source in sources]
+    store = HistoricalSourceStore({COLLECTION_HISTORICAL_SOURCES: Collection(rows)})
+
+    async def play():
+        async with app.router.lifespan_context(app):
+            if connected:
+                app.state.historical_sources = store
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test",
+            ) as client:
+                start = (await client.post(START, json={"chapter_id": CHAPTER})).json()
+                return [
+                    (await client.post(TURN, json={
+                        "session_id": start["session_id"], "player_input": "다음 소식을 알아본다",
+                    })).json()
+                    for _ in scenes
+                ]
+
+    results = asyncio.run(play())
+    assert [(result["turn"], result["save"]["status"]) for result in results] == [
+        (2, "not_attempted"), (3, "not_attempted"), (4, "not_attempted"),
+        (5, "saved"), (6, "not_attempted"),
     ]

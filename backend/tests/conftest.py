@@ -1,4 +1,5 @@
 from base64 import b64decode
+from dataclasses import replace
 
 import pytest
 
@@ -42,13 +43,17 @@ def publish_assets(asset_registry, tmp_path):
 
 
 @pytest.fixture
-def seed_image_stages():
+def seed_image_stages(monkeypatch):
     from app.domain.chapter.constants import CHAPTERS
     from app.infrastructure.seed_historical_sources import DEFAULT_SEEDS_DIR, load_historical_source_seeds
 
     def seed(database, entries):
         chapter_id = "ch1_revolution"
         chapter = CHAPTERS[chapter_id]
+        if chapter.max_turn == 42:
+            # Synthetic per-turn sources exercise image adapters independently of chapter pacing.
+            chapter = replace(chapter, max_turn=20)
+            monkeypatch.setitem(CHAPTERS, chapter_id, chapter)
         template = load_historical_source_seeds(DEFAULT_SEEDS_DIR / f"{chapter_id}.json")[0]
         stage = "setup"
         rows = []

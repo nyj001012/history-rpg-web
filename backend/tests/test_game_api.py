@@ -15,7 +15,7 @@ TURN = '/api/game/turn'
 
 
 def original_game_fields(response):
-    additions = {'scene_entry_turn', 'scene_image', 'ending_scene_entry_turn', 'save'}
+    additions = {'max_turn', 'scene_entry_turn', 'scene_image', 'ending_scene_entry_turn', 'save'}
     return {key: value for key, value in response.items() if key not in additions}
 
 
@@ -70,6 +70,7 @@ def test_be_01_start_and_first_turn(publish_assets):
         assert len(opening['choices']) <= 4
         assert all(type(choice) is str for choice in opening['choices'])
         assert opening['persona']
+        assert opening['max_turn'] == 42
         assert original_game_fields(opening) == {
             'report': expected_report(opening),
             'persona': opening['persona'],
@@ -216,7 +217,7 @@ def test_be_07_clamps_upper_trust_and_allows_model_ending():
 
 @pytest.mark.parametrize('terminal_kind', ['depletion', 'limit', 'fallback'])
 def test_b09_be_07_terminal_precedence_at_turn_limit(terminal_kind):
-    steps = [decision() for _ in range(18)]
+    steps = [decision() for _ in range(40)]
     if terminal_kind == 'depletion':
         steps[0] = decision(trust_delta=-30)
         steps.append(decision(trust_delta=-30, ending='협상이 끝났다'))
@@ -228,13 +229,14 @@ def test_b09_be_07_terminal_precedence_at_turn_limit(terminal_kind):
     gm = FakeGMTransport(*steps)
     with TestClient(main.create_app(gm_transport=gm)) as client:
         session_id = start(client)['session_id']
-        for expected_turn in range(2, 20):
+        for expected_turn in range(2, 42):
             response = turn(client, session_id, f'행동 {expected_turn}')
-            assert response['turn'] == expected_turn
+            assert (response['turn'], response['max_turn']) == (expected_turn, 42)
             assert response['ending'] is None
         terminal = turn(client, session_id, '마지막 행동')
+        assert client.post(TURN, json={'session_id': session_id, 'player_input': '추가 행동'}).status_code == 409
 
-    assert terminal['turn'] == 20
+    assert (terminal['turn'], terminal['max_turn']) == (42, 42)
     assert terminal['choices'] == []
     assert terminal['ending'] == ('trust_depleted' if terminal_kind == 'depletion' else 'turn_limit_reached')
     if terminal_kind == 'depletion':
@@ -246,7 +248,7 @@ def test_b09_be_07_terminal_precedence_at_turn_limit(terminal_kind):
     if terminal_kind == 'fallback':
         assert terminal['scene_id'] == 8
     context = gm.calls[-1][1]
-    assert [entry['player_input'] for entry in context['recent_history']] == [f'행동 {number}' for number in range(16, 20)]
+    assert [entry['player_input'] for entry in context['recent_history']] == [f'행동 {number}' for number in range(38, 42)]
 
 
 def test_b12_be_08_serializes_same_session_without_blocking_another():

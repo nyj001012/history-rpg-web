@@ -332,6 +332,14 @@ def test_be11_openapi_matches_merged_baseline():
     schemas = public_contract["schemas"]
     assert schemas["TurnResponse"]["properties"].pop("save")["anyOf"]
     schemas["TurnResponse"]["required"].remove("save")
+    for name in ("StartResponse", "TurnResponse"):
+        schema = schemas[name]
+        max_turn = schema["properties"].pop("max_turn")
+        assert (max_turn["type"], max_turn["exclusiveMinimum"]) == ("integer", 0)
+        schema["required"].remove("max_turn")
+    turn = schemas["TurnResponse"]["properties"]["turn"]
+    assert turn["minimum"] == 2 and "maximum" not in turn
+    turn["maximum"] = 20.0
     for name in (
         "AutomaticSaveFailed", "AutomaticSaved", "EndingArchiveFailed", "EndingArchived",
         "ManualSaveRequest", "ManualSaveResponse", "ManualSaved", "SaveConflict",

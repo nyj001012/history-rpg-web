@@ -61,7 +61,7 @@ def test_default_opening_is_also_the_eve(monkeypatch):
 
 def test_turn_context_marks_center_and_stage_throughout_chapter(monkeypatch):
     monkeypatch.setenv("DB_URI", "")
-    gm = FakeGMTransport(*(decision() for _ in range(19)))
+    gm = FakeGMTransport(*(decision() for _ in range(41)))
     app = create_app(gm_transport=gm)
 
     async def run():
@@ -72,7 +72,7 @@ def test_turn_context_marks_center_and_stage_throughout_chapter(monkeypatch):
                 response = await client.post(START, json={"chapter_id": CHAPTER})
                 assert response.status_code == 200
                 session_id = response.json()["session_id"]
-                for _ in range(19):
+                for _ in range(41):
                     response = await client.post(TURN, json={
                         "session_id": session_id, "player_input": "주변 사람들의 말을 듣는다",
                     })
@@ -83,12 +83,23 @@ def test_turn_context_marks_center_and_stage_throughout_chapter(monkeypatch):
     contexts = [context for _, context in gm.calls]
     assert "1789년 5월 4일" in contexts[0]["opening_narrative"]
     assert contexts[1]["opening_narrative"] is None
-    expected = {1: (1, "setup"), 4: (3, "development"), 11: (7, "crisis"),
-                17: (10, "climax"), 19: (11, "resolution")}
-    for turn, (sequence, stage) in expected.items():
-        context = contexts[turn - 1]
-        assert context["turn"] == turn
-        assert context["narrative_stage"] == stage
-        assert context["focus_source_sequence"] == sequence
-        assert any(source["sequence"] == sequence and source["stage"] == stage
-                   for source in context["historical_sources"])
+    assignments = [
+        (1, 2, "setup"), (2, 4, "setup"),
+        (3, 7, "development"), (4, 10, "development"),
+        (5, 13, "development"), (6, 16, "development"),
+        (7, 20, "crisis"), (8, 24, "crisis"), (9, 28, "crisis"),
+        (10, 34, "climax"), (11, 38, "resolution"), (12, 42, "resolution"),
+    ]
+    first_turn = 1
+    for sequence, last_turn, stage in assignments:
+        for result_turn in range(max(2, first_turn), last_turn + 1):
+            context = contexts[result_turn - 2]
+            assert context["turn"] == result_turn - 1
+            assert context["result_turn"] == result_turn
+            assert context["max_turn"] == 42
+            assert context["narrative_stage"] == stage
+            assert context["focus_source_sequence"] == sequence
+            assert len(context["historical_sources"]) <= 3
+            assert any(source["sequence"] == sequence and source["stage"] == stage
+                       for source in context["historical_sources"])
+        first_turn = last_turn + 1

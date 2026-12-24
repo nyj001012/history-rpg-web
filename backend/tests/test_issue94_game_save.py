@@ -867,15 +867,15 @@ def test_be_96_turn_in_separate_collection_recovers_with_unconfirmed_log(databas
 def test_be_96_maximum_turn_history_fits_mongo_document(database, monkeypatch):
     from bson import BSON
 
-    monkeypatch.setitem(main.CHAPTERS, CHAPTER, replace(main.CHAPTERS[CHAPTER], max_turn=20))
-    gm = FakeGMTransport(*(decision(narrative="광장의 사람들은 소식을 기다린다. " * 80) for _ in range(19)))
+    monkeypatch.setitem(main.CHAPTERS, CHAPTER, replace(main.CHAPTERS[CHAPTER], max_turn=42))
+    gm = FakeGMTransport(*(decision(narrative="광장의 사람들은 소식을 기다린다. " * 80) for _ in range(41)))
     with TestClient(main.create_app(gm_transport=gm)) as client:
         opening = start(client)
-        for _ in range(19):
+        for _ in range(41):
             result = turn(client, opening["session_id"], "가" * 500)
         key = run_key(opening)
         row = database.playthroughs.find_one(key)
-        assert result["turn"] == 20 and result["save"] == ARCHIVED
-        assert len(row["turn_history"]) == 19
+        assert result["turn"] == 42 and result["save"] == ARCHIVED
+        assert len(row["turn_history"]) == 41
         assert len(BSON.encode(row)) < MAX_BSON_DOCUMENT_BYTES
         assert database.play_logs.count_documents(key) == 0
