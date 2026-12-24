@@ -30,11 +30,11 @@ FastAPI는 실행 디렉터리에 관계없이 `backend/.env`를 읽는다. 같�
 - `OPENAI_BASE_URL`의 기본값은 `https://api.openai.com/v1`이다.
 - `OPENAI_MODEL`의 기본값은 `gpt-5.4-mini`, `OPENAI_TIMEOUT_SECONDS`의 기본값은 `20`초다. 타임아웃은 유한한 양수여야 한다.
 
-텍스트 설정은 `OPENAI_MODEL`과 `OPENAI_TIMEOUT_SECONDS`를 사용한다. 이미지 설정에는 `OPENAI_IMAGE_MODEL`(기본 `gpt-image-2.6-flare`), `SCENE_IMAGE_TIMEOUT_SECONDS`(기본 60초), `SCENE_IMAGE_REQUEST_LIMIT`(기본 회차당 3회, 0 허용)을 사용한다. OS 환경 변수는 `.env`의 같은 키보다 우선한다. 이전 설정에서 옮길 때는 `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_SECONDS`를 각각 같은 접미사의 `OPENAI_` 키로 복사한다. `LLM_PROVIDER`는 제거한다. `SCENE_IMAGE_MODEL`은 모델값을 복사하지 말고 `OPENAI_IMAGE_MODEL`에 사용할 OpenAI 이미지 모델을 지정한다. 이전 공급자 키나 키 별칭은 지원하지 않는다. API 키는 서버의 `.env` 또는 서버 환경에만 두고 저장소에 커밋하지 않는다.
+텍스트 설정은 `OPENAI_MODEL`과 `OPENAI_TIMEOUT_SECONDS`를 사용한다. 이미지 설정에는 `OPENAI_IMAGE_MODEL`(기본 `gpt-image-2.6-flare`), `SCENE_IMAGE_TIMEOUT_SECONDS`(기본 60초), `SCENE_IMAGE_REQUEST_LIMIT`(기본 회차당 6회, 0 허용)을 사용한다. OS 환경 변수는 `.env`의 같은 키보다 우선한다. 이전 설정에서 옮길 때는 `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_SECONDS`를 각각 같은 접미사의 `OPENAI_` 키로 복사한다. `LLM_PROVIDER`는 제거한다. `SCENE_IMAGE_MODEL`은 모델값을 복사하지 말고 `OPENAI_IMAGE_MODEL`에 사용할 OpenAI 이미지 모델을 지정한다. 이전 공급자 키나 키 별칭은 지원하지 않는다. API 키는 서버의 `.env` 또는 서버 환경에만 두고 저장소에 커밋하지 않는다.
 
 ### 장면 이미지 생성
 
-`OPENAI_API_KEY`와 `DB_URI`를 설정하면 페르소나와 현재 장면을 반영한 이미지를 OpenAI Images API로 생성해 MongoDB에 저장한다. 참조 이미지가 있으면 이미지 편집 엔드포인트를 사용한다. 생성 요청은 회차별 한도를 예약하며 실패한 호출을 자동 재시도하지 않는다. 한도 도달이나 생성, 저장 실패 시 채팅창에 대체 카드가 표시된다. 같은 게스트가 같은 조건으로 플레이하면 저장된 이미지를 재사용하며, 기존 이미지와 확정된 엔딩 기록은 저장된 식별자와 소유권을 통해 계속 조회한다. 이미지 모델 접근 권한과 쿼터가 필요하다.
+`OPENAI_API_KEY`와 `DB_URI`를 설정하면 페르소나와 현재 장면을 반영한 이미지를 OpenAI Images API로 생성해 MongoDB에 저장한다. 프랑스 대혁명 챕터는 오프닝과 발단에서 같은 이미지를 사용하고, 이후 서사 단계가 바뀌거나 엔딩이 확정될 때 새 이미지를 요청한다. 참조 이미지가 있으면 이미지 편집 엔드포인트를 사용한다. 생성 요청은 회차별 한도를 예약하며 실패한 호출을 자동 재시도하지 않는다. 한도 도달이나 생성, 저장 실패 시 채팅창에 대체 카드가 표시된다. 같은 게스트가 같은 조건으로 플레이하면 저장된 이미지를 재사용하며, 기존 이미지와 확정된 엔딩 기록은 저장된 식별자와 소유권을 통해 계속 조회한다. 이미지 모델 접근 권한과 쿼터가 필요하다.
 
 설정을 마친 뒤 같은 터미널에서 FastAPI를 실행한다.
 

@@ -171,7 +171,8 @@ def test_be09_memory_mode_keeps_playing_without_images(monkeypatch):
         assert client.get("/api/game/endings").json() == {"items": []}
 
 
-def test_be01_be02_scene_input_tracks_entry_and_same_scene_reuses_it(database):
+def test_be01_be02_scene_input_tracks_entry_and_same_scene_reuses_it(database, seed_image_stages):
+    seed_image_stages(database, {3: "development", 4: "crisis"})
     generator = Generator()
     turns = (
         decision(scene_id=1, narrative="같은 장면의 후속 서사"),
@@ -231,7 +232,8 @@ def test_be01_each_chapter_supplies_its_own_image_rules(database, monkeypatch):
 
 
 @pytest.mark.parametrize("first_mode", ["failure", "reuse"])
-def test_be03_first_ready_image_is_the_reference(database, first_mode):
+def test_be03_first_ready_image_is_the_reference(database, first_mode, seed_image_stages):
+    seed_image_stages(database, {2: "development", 3: "crisis"})
     generator = Generator(RuntimeError("fake failure")) if first_mode == "failure" else Generator()
     turns = (decision(scene_id=2), decision(scene_id=3))
     with TestClient(app_with(generator, openings=[candidate(scene_id=1)] * 2, turns=turns)) as client:
@@ -292,7 +294,9 @@ def test_be04_persona_and_model_changes_do_not_share_cached_images(database, mon
     assert image_record(database, session_id)["reserved_requests"] == 1
 
 
-def test_be04_cache_hit_is_reused_after_request_limit(database):
+def test_be04_cache_hit_is_reused_after_request_limit(database, seed_image_stages, monkeypatch):
+    monkeypatch.setenv("SCENE_IMAGE_REQUEST_LIMIT", "3")
+    seed_image_stages(database, {2: "development"})
     generator = Generator()
     opening = candidate(scene_id=1)
     next_scene = decision(scene_id=2)
@@ -313,8 +317,12 @@ def test_be04_cache_hit_is_reused_after_request_limit(database):
     assert image_record(database, session_id)["reserved_requests"] == 3
 
 
-def test_be05_two_workers_reserve_only_once_and_fourth_cache_miss_is_limited(database):
+def test_be05_two_workers_reserve_only_once_and_fourth_cache_miss_is_limited(
+    database, seed_image_stages, monkeypatch,
+):
     """Retained for issue #88 BE-09."""
+    monkeypatch.setenv("SCENE_IMAGE_REQUEST_LIMIT", "3")
+    seed_image_stages(database, {2: "development", 3: "crisis", 4: "climax"})
     generator = Generator(blocked=True)
     turns = tuple(decision(scene_id=i) for i in (2, 3, 4))
     with TestClient(app_with(generator, turns=turns)) as client, TestClient(app_with(generator)):
@@ -339,8 +347,9 @@ def test_be05_two_workers_reserve_only_once_and_fourth_cache_miss_is_limited(dat
 
 
 @pytest.mark.parametrize("recover", [False, True])
-def test_be06_restarts_expired_claims_without_repeating_model_call(database, recover):
+def test_be06_restarts_expired_claims_without_repeating_model_call(database, recover, seed_image_stages):
     """Retained for issue #88 BE-09 and BE-10."""
+    seed_image_stages(database, {2: "development"})
     generator = Generator(blocked=True)
     with TestClient(app_with(generator, turns=[decision(scene_id=2)])) as client:
         response = launch(client)
@@ -394,7 +403,8 @@ def test_be06_provider_timeout_is_terminal_without_another_call(database, monkey
     assert image_record(database, session_id)["reserved_requests"] == 1
 
 
-def test_be06_late_original_worker_cannot_overwrite_terminal_scene(database):
+def test_be06_late_original_worker_cannot_overwrite_terminal_scene(database, seed_image_stages):
+    seed_image_stages(database, {2: "development"})
     original = Generator(blocked=True)
     replacement = Generator()
     with TestClient(app_with(original, turns=[decision(scene_id=2)])) as client:
@@ -481,27 +491,28 @@ def test_be08_image_read_requires_owner_and_never_reruns_generation(database):
 
 @pytest.mark.parametrize("failure", [False, True])
 def test_be09_committed_ending_shows_its_pending_image_then_final_state(database, failure):
-    generator = Generator(RuntimeError("fake failure") if failure else GeneratedFixture(), blocked=True)
+    generator = Generator(GeneratedFixture(), RuntimeError("fake failure") if failure else GeneratedFixture(),
+                          blocked=True)
     with TestClient(app_with(generator, turns=(decision(scene_id=1, ending="test_ending"),))) as client:
         session_id = launch(client).json()["session_id"]
         try:
             assert generator.received.wait(5)
             ending = turn(client, session_id)
-            assert ending["ending_scene_entry_turn"] == 1
+            assert ending["ending_scene_entry_turn"] == 2
             before = client.get("/api/game/endings")
             assert before.headers["cache-control"] == "private, no-store"
             assert len(before.json()["items"]) == 1
             assert before.json()["items"][0]["session_id"] == session_id
-            assert before.json()["items"][0]["scene_image"] == {"entry_turn": 1, "status": "pending"}
+            assert before.json()["items"][0]["scene_image"] == {"entry_turn": 2, "status": "pending"}
             with TestClient(app_with(generator)) as other:
                 assert other.get("/api/game/endings").json() == {"items": []}
         finally:
             generator.release.set()
-        final = finished(client, session_id, 1)
+        final = finished(client, session_id, 2)
         assert final["status"] == ("fallback" if failure else "ready")
         for _ in range(2):
             assert client.get("/api/game/endings").json()["items"][0]["scene_image"] == final
-        assert len(generator.calls) == 1
+        assert len(generator.calls) == 2
         database.playthroughs.update_one(
             {"playthrough_id": session_id},
             {"$set": {"status": "active"}},
@@ -667,7 +678,8 @@ def _use_test_style_prompts(monkeypatch, style_prompts):
     monkeypatch.setattr(main, "load_scene_instruction", load)
 
 
-def test_issue90_be06_interleaved_generations_and_edits_keep_each_style(database, monkeypatch, style_prompts):
+def test_issue90_be06_interleaved_generations_and_edits_keep_each_style(database, monkeypatch, style_prompts, seed_image_stages):
+    seed_image_stages(database, {2: "development"})
     _use_test_style_prompts(monkeypatch, style_prompts)
     prompt_dir, _, _ = style_prompts
     paris, london = CHAPTER, "test-london"

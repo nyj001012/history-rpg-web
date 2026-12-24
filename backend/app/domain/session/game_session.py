@@ -1,3 +1,4 @@
+from bisect import bisect_right
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import InitVar, dataclass, field
@@ -8,7 +9,7 @@ from ...schemas.persona import InitialStats, Opening, Persona, PersonaAttribute,
 from ...schemas.responses import StartResponse, GameTurn
 from .scene_record import RecordedStart, RecordedTurn
 from ..chapter.config import ChapterConfig
-from ..chapter.story_arc import source_position
+from ..chapter.story_arc import NarrativeStage, source_position, stage_for_source
 from .constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
 from .exceptions import SessionEnded
 from .snapshot import HistoryEntry, SessionSnapshot
@@ -22,6 +23,7 @@ class TurnRecord:
     turn: int
     player_input: str
     response: RecordedTurn
+    scene_entry_turn: int | None = None
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,7 @@ class GameSession:
     stats: PlayerStats = field(init=False)
     scene_id: int = field(init=False)
     scene_entry_turn: int = field(init=False, default=1)
+    image_stage: NarrativeStage | None = field(init=False, default=None)
     ending: str | None = field(init=False, default=None)
     reports: dict[int, PlayerStatusReport] = field(init=False, default_factory=dict)
     _count: int = field(init=False, default=0)
@@ -71,6 +74,7 @@ class GameSession:
             influence=max(10, min(80, opening.stats.influence)),
         )
         self.scene_id = opening.scene_id
+        self.image_stage = stage_for_source(self.chapter.chapter_id, 1)
         self.reports[1] = self._report(self.stats, None, None)
         self.first_scene = StartResponse(
             report=self.reports[1].model_copy(deep=True),
@@ -132,6 +136,7 @@ class GameSession:
     def snapshot(
         self, confirmed_turn: int, history: Sequence[TurnRecord],
         image_ids: Mapping[int, str] | None = None,
+        *, existing_image_entries: Sequence[int] = (),
     ) -> SessionSnapshot:
         if self.first_scene is None or confirmed_turn != self.turn:
             raise ValueError("저장할 확정 상태가 없습니다.")
@@ -147,9 +152,14 @@ class GameSession:
         entries = []
         entry_turn = 1
         previous_scene = self.first_scene.scene_id
-        for response, action in zip(responses, actions, strict=True):
-            if response.scene_id != previous_scene:
-                entry_turn = response.turn
+        recorded_entries = [1, *(record.scene_entry_turn for record in history)]
+        for response, action, recorded_entry in zip(responses, actions, recorded_entries, strict=True):
+            if recorded_entry is not None:
+                entry_turn = recorded_entry
+            else:
+                entry_turn = self._previous_image_entry(
+                    response, previous_scene, entry_turn, existing_image_entries,
+                )
             entries.append(HistoryEntry(
                 turn=response.turn, scene_id=response.scene_id, narrative=response.narrative,
                 choices=response.choices, player_input=action, scene_entry_turn=entry_turn,
@@ -163,6 +173,16 @@ class GameSession:
             is_ended=self.ending is not None, ending=self.ending, history=entries,
         ).model_copy(deep=True)
 
+    @staticmethod
+    def _previous_image_entry(
+        response: RecordedStart | RecordedTurn, previous_scene: int, entry_turn: int,
+        existing_image_entries: Sequence[int],
+    ) -> int:
+        index = bisect_right(existing_image_entries, response.turn)
+        if index:
+            return existing_image_entries[index - 1]
+        return response.turn if response.scene_id != previous_scene else entry_turn
+
     def ends_part(self, previous_turn: int, previous_scene: int, sources: Sequence[str]) -> bool:
         if not sources or previous_scene == self.scene_id:
             return False
@@ -171,7 +191,8 @@ class GameSession:
         return current > previous and sources[current] != sources[previous]
 
     def apply_decision(
-        self, player_input: str, decision: GMDecision, *, is_fallback: bool = False
+        self, player_input: str, decision: GMDecision, *, is_fallback: bool = False,
+        narrative_stage: NarrativeStage | None = None,
     ) -> GameTurn:
         self.require_active()
         turn = self.turn + 1
@@ -212,11 +233,22 @@ class GameSession:
         self.reports[turn] = response.report.model_copy(deep=True)
         self.turn = turn
         self.stats = response.stats
-        if self.scene_id != response.scene_id:
-            self.scene_entry_turn = response.turn
+        self._advance_image_entry(response, narrative_stage)
         self.scene_id = response.scene_id
         self.ending = ending
-        record = TurnRecord(turn, player_input, response)
+        record = TurnRecord(turn, player_input, response, self.scene_entry_turn)
         self.recent_history.append(record)
         self.confirmed_history.append(record)
         return response
+
+    def _advance_image_entry(self, response: GameTurn, stage: NarrativeStage | None) -> None:
+        if response.ending is not None:
+            self.scene_entry_turn = response.turn
+        elif stage is not None:
+            if self.image_stage is not None and self.image_stage != stage:
+                self.scene_entry_turn = response.turn
+        elif self.image_stage is None and self.scene_id != response.scene_id:
+            self.scene_entry_turn = response.turn
+
+        if stage is not None:
+            self.image_stage = stage

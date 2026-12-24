@@ -93,7 +93,7 @@ class MongoSettings:
 class SceneImageSettings:
     model: str = "gpt-image-2.6-flare"
     timeout_seconds: float = 60.0
-    request_limit: int = 3
+    request_limit: int = 6
 
     @classmethod
     def from_environment(cls) -> "SceneImageSettings":
@@ -106,7 +106,7 @@ class SceneImageSettings:
         )
         raw_limit = getenv("SCENE_IMAGE_REQUEST_LIMIT", values.get("SCENE_IMAGE_REQUEST_LIMIT", "")).strip()
         try:
-            limit = int(raw_limit or "3")
+            limit = int(raw_limit) if raw_limit else cls.request_limit
             if limit < 0:
                 raise ValueError
         except ValueError:

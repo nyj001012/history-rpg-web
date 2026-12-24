@@ -197,7 +197,8 @@ def image_app(*, turns=()):
     return main.create_app(opening_transport=FakeGMTransport(candidate(scene_id=1)), gm_transport=FakeGMTransport(*turns))
 
 
-def test_be01_be06_be07_generation_persists_and_reuses_reference(route_openai, database, monkeypatch):
+def test_be01_be06_be07_generation_persists_and_reuses_reference(route_openai, database, monkeypatch, seed_image_stages):
+    seed_image_stages(database, {2: "development"})
     requests, clients = route_openai(lambda _: encoded())
     monkeypatch.setenv("OPENAI_TIMEOUT_SECONDS", "12")
     monkeypatch.setenv("SCENE_IMAGE_TIMEOUT_SECONDS", "35")
@@ -298,6 +299,7 @@ def test_be10_previously_saved_image_and_ending_survive_model_change(route_opena
         assert finished(client, old_session, 1)["status"] == "ready"
         ending = advance(client, opening)
         assert ending["ending"] is not None
+        assert finished(client, old_session, 2)["status"] == "ready"
         cookie = client.cookies.get(COOKIE)
     old_image_state = image_record(database, old_session)
     assert old_image_state["jobs"]["1"]["claim"]["model"] == "previous-scene-model"
@@ -307,6 +309,7 @@ def test_be10_previously_saved_image_and_ending_survive_model_change(route_opena
     with TestClient(image_app(), cookies={COOKIE: cookie}) as owner:
         archive = owner.get("/api/game/endings").json()["items"]
         assert archive[0]["session_id"] == old_session
+        assert archive[0]["scene_image"]["entry_turn"] == 2
         assert owner.get(path(old_session, 1) + "/content").headers["content-type"] == "image/png"
         replay = launch(owner)["session_id"]
         assert finished(owner, replay, 1)["status"] == "ready"
@@ -339,7 +342,8 @@ def test_be11_openapi_matches_merged_baseline():
     assert hashlib.sha256(encoded_contract.encode("utf-8")).hexdigest() == "70d953a000e04ccb48cfae9a2a991b1a7b1edb36a411e939a9a5e40a14468006"
 
 
-def test_be08_invalid_saved_reference_does_not_trigger_generation(route_openai, database):
+def test_be08_invalid_saved_reference_does_not_trigger_generation(route_openai, database, seed_image_stages):
+    seed_image_stages(database, {2: "development"})
     requests, _ = route_openai(lambda _: encoded())
     with TestClient(image_app(turns=(decision(scene_id=2),))) as client:
         opening = launch(client)

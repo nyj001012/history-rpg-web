@@ -14,6 +14,7 @@ class PlayLogDocument(BaseModel):
     trust_delta: int = Field(ge=-30, le=25, strict=True)
     scene_id: int = Field(ge=1, le=10, strict=True)
     asset_key: str
+    scene_entry_turn: int | None = Field(default=None, ge=1, strict=True)
     choices: list[str] = Field(default_factory=list, max_length=4)
     payload: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
