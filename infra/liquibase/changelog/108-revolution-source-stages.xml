@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:mongodb="http://www.liquibase.org/xml/ns/mongodb"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="
+      http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd
+      http://www.liquibase.org/xml/ns/mongodb http://www.liquibase.org/xml/ns/mongodb/liquibase-mongodb-latest.xsd">
+    <changeSet id="108-revolution-source-stages" author="history-rpg" runInTransaction="false">
+        <comment>기존 프랑스 대혁명 사료에 서사 단계 추가</comment>
+        <mongodb:runCommand>
+            <mongodb:command>{
+              "update": "historical_sources",
+              "updates": [
+                {"q": {"chapter_id": "ch1_revolution", "source_id": {"$in": ["ch1_revolution_src_001", "ch1_revolution_src_002"]}, "stage": {"$exists": false}}, "u": {"$set": {"stage": "setup", "stage_backfilled_by_108": true}}, "multi": true},
+                {"q": {"chapter_id": "ch1_revolution", "source_id": {"$in": ["ch1_revolution_src_003", "ch1_revolution_src_004", "ch1_revolution_src_005", "ch1_revolution_src_006"]}, "stage": {"$exists": false}}, "u": {"$set": {"stage": "development", "stage_backfilled_by_108": true}}, "multi": true},
+                {"q": {"chapter_id": "ch1_revolution", "source_id": {"$in": ["ch1_revolution_src_007", "ch1_revolution_src_008", "ch1_revolution_src_009"]}, "stage": {"$exists": false}}, "u": {"$set": {"stage": "crisis", "stage_backfilled_by_108": true}}, "multi": true},
+                {"q": {"chapter_id": "ch1_revolution", "source_id": {"$in": ["ch1_revolution_src_010"]}, "stage": {"$exists": false}}, "u": {"$set": {"stage": "climax", "stage_backfilled_by_108": true}}, "multi": true},
+                {"q": {"chapter_id": "ch1_revolution", "source_id": {"$in": ["ch1_revolution_src_011", "ch1_revolution_src_012"]}, "stage": {"$exists": false}}, "u": {"$set": {"stage": "resolution", "stage_backfilled_by_108": true}}, "multi": true}
+              ]
+            }</mongodb:command>
+        </mongodb:runCommand>
+        <rollback>
+            <mongodb:runCommand>
+                <mongodb:command>{
+                  "update": "historical_sources",
+                  "updates": [
+                    {"q": {"chapter_id": "ch1_revolution", "source_id": {"$in": ["ch1_revolution_src_001", "ch1_revolution_src_002"]}, "stage": "setup", "stage_backfilled_by_108": true}, "u": {"$unset": {"stage": "", "stage_backfilled_by_108": ""}}, "multi": true},
+                    {"q": {"chapter_id": "ch1_revolution", "source_id": {"$in": ["ch1_revolution_src_003", "ch1_revolution_src_004", "ch1_revolution_src_005", "ch1_revolution_src_006"]}, "stage": "development", "stage_backfilled_by_108": true}, "u": {"$unset": {"stage": "", "stage_backfilled_by_108": ""}}, "multi": true},
+                    {"q": {"chapter_id": "ch1_revolution", "source_id": {"$in": ["ch1_revolution_src_007", "ch1_revolution_src_008", "ch1_revolution_src_009"]}, "stage": "crisis", "stage_backfilled_by_108": true}, "u": {"$unset": {"stage": "", "stage_backfilled_by_108": ""}}, "multi": true},
+                    {"q": {"chapter_id": "ch1_revolution", "source_id": {"$in": ["ch1_revolution_src_010"]}, "stage": "climax", "stage_backfilled_by_108": true}, "u": {"$unset": {"stage": "", "stage_backfilled_by_108": ""}}, "multi": true},
+                    {"q": {"chapter_id": "ch1_revolution", "source_id": {"$in": ["ch1_revolution_src_011", "ch1_revolution_src_012"]}, "stage": "resolution", "stage_backfilled_by_108": true}, "u": {"$unset": {"stage": "", "stage_backfilled_by_108": ""}}, "multi": true},
+                    {"q": {"chapter_id": "ch1_revolution", "stage_backfilled_by_108": true}, "u": {"$unset": {"stage_backfilled_by_108": ""}}, "multi": true}
+                  ]
+                }</mongodb:command>
+            </mongodb:runCommand>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

@@ -2,6 +2,10 @@ import json
 from pathlib import Path
 
 from ..application.gm_turn import GMTurnContext
+from ..application.historical_sources import source_stage
+from ..application.opening import OpeningContext
+from ..domain.chapter.story_arc import REVOLUTION_OPENING_SEQUENCES, stage_for_source
+from ..domain.documents import HistoricalSourceDocument
 
 
 DEFAULT_GM_SYSTEM_PROMPT_PATH = (
@@ -22,7 +26,36 @@ OPENING_SYSTEM_INSTRUCTION = load_gm_system_instruction(
 )
 
 
+def _serialize_source(source: HistoricalSourceDocument) -> dict[str, object]:
+    return {
+        "sequence": source.sequence,
+        "stage": source_stage(source),
+        "event_sort_key": source.event_sort_key,
+        "event_date_label": source.event_date_label,
+        "title": source.title,
+        "summary": source.summary,
+        "key_figures": source.key_figures,
+        "citations": [citation.source_name for citation in source.citations],
+    }
+
+
+def serialize_opening_context(context: OpeningContext) -> str:
+    chapter = context.chapter
+    return json.dumps(
+        {
+            "chapter_id": chapter.chapter_id,
+            "background": chapter.opening,
+            "persona_input": context.persona_input,
+            "scene_date": chapter.opening_date,
+            "narrative_stage": stage_for_source(chapter.chapter_id, REVOLUTION_OPENING_SEQUENCES[0]),
+            "historical_sources": [_serialize_source(source) for source in context.historical_sources],
+        },
+        ensure_ascii=False,
+    )
+
+
 def serialize_context(context: GMTurnContext) -> str:
+    focus = context.focus_source
     return json.dumps(
         {
             "chapter_id": context.chapter_id,
@@ -31,17 +64,10 @@ def serialize_context(context: GMTurnContext) -> str:
             "stats": context.stats.model_dump(),
             "current_trust": context.current_trust,
             "scene_id": context.scene_id,
-            "historical_sources": [
-                {
-                    "sequence": source.sequence,
-                    "event_date_label": source.event_date_label,
-                    "title": source.title,
-                    "summary": source.summary,
-                    "key_figures": source.key_figures,
-                    "citations": [citation.source_name for citation in source.citations],
-                }
-                for source in context.historical_sources
-            ],
+            "narrative_stage": source_stage(focus) if focus is not None else None,
+            "focus_source_sequence": focus.sequence if focus is not None else None,
+            "historical_sources": [_serialize_source(source) for source in context.historical_sources],
+            "opening_narrative": context.opening_narrative,
             "recent_history": [
                 {
                     "turn": record.turn,

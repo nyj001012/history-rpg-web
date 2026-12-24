@@ -114,7 +114,13 @@ def test_historical_source_round_trips_with_citations(historical_source_data):
     restored = HistoricalSourceDocument.model_validate_json(document.model_dump_json())
 
     assert all(isinstance(citation, SourceCitation) for citation in restored.citations)
-    assert restored.model_dump() == historical_source_data
+    assert restored.stage is None
+    assert restored.model_dump(exclude={"stage"}) == historical_source_data
+
+    staged = HistoricalSourceDocument.model_validate({**historical_source_data, "stage": "development"})
+    assert HistoricalSourceDocument.model_validate_json(staged.model_dump_json()).stage == "development"
+    with pytest.raises(ValidationError):
+        HistoricalSourceDocument.model_validate({**historical_source_data, "stage": "unknown"})
 
 
 def test_historical_source_requires_citations(historical_source_data):

@@ -77,6 +77,7 @@ test('세션을 시작해 선택지와 자유 입력으로 진행하고 엔딩�
   await page.goto(chapterPath);
   await confirmPersona(page);
   await expect(page.getByText(opening.narrative, { exact: true })).toBeVisible();
+  await expect(page.getByRole('log').getByText('1789년 5월 4일', { exact: true })).toBeVisible();
   expect(starts).toEqual([{ method: 'POST', body: { chapter_id: chapterId, persona_input: null } }]);
   await expect(trust(page)).toHaveAttribute('aria-valuenow', '50');
 

@@ -15,3 +15,4 @@ class ChapterConfig:
     image_place: str = ""
     image_rules: tuple[str, ...] = ()
     image_style_id: str = ""
+    opening_date: str | None = None

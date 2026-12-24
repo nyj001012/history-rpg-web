@@ -24,6 +24,8 @@ class GMTurnContext:
     recent_history: tuple[TurnRecord, ...]
     player_input: str
     historical_sources: tuple[HistoricalSourceDocument, ...] = ()
+    focus_source: HistoricalSourceDocument | None = None
+    opening_narrative: str | None = None
 
 
 class GMProvider(Protocol):
