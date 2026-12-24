@@ -340,6 +340,7 @@ def test_be11_openapi_matches_merged_baseline():
     turn = schemas["TurnResponse"]["properties"]["turn"]
     assert turn["minimum"] == 2 and "maximum" not in turn
     turn["maximum"] = 20.0
+    schemas["EndingArchiveItem"]["required"].insert(4, "real_history_diff")
     for name in (
         "AutomaticSaveFailed", "AutomaticSaved", "EndingArchiveFailed", "EndingArchived",
         "ManualSaveRequest", "ManualSaveResponse", "ManualSaved", "SaveConflict",

@@ -1,5 +1,3 @@
-from typing import Any
-
 from pydantic import BaseModel, Field
 
 
@@ -15,4 +13,3 @@ class ChapterDocument(BaseModel):
     summary: str
     historical_year: int
     parts: list[ChapterPartDocument] = Field(default_factory=list)
-    metadata: dict[str, Any] = Field(default_factory=dict)
