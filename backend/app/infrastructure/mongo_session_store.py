@@ -100,7 +100,7 @@ def _play_log(record: TurnRecord, created_at: datetime) -> PlayLogDocument:
         asset_key=response.asset_key,
         scene_entry_turn=record.scene_entry_turn,
         choices=response.choices,
-        payload=response.model_dump(include={"current_trust", "ending", "persona", "stats", "report"}),
+        payload=response.model_dump(include={"current_trust", "ending", "persona", "stats", "report", "max_turn"}),
         created_at=created_at,
     )
 
@@ -112,7 +112,11 @@ def _turn_record(log: PlayLogDocument) -> TurnRecord:
         player_input=log.player_input,
         scene_entry_turn=log.scene_entry_turn,
         response=model(
-            **({"report": log.payload["report"]} if "report" in log.payload else {}),
+            **(
+                {"report": log.payload["report"], **({"max_turn": log.payload["max_turn"]} if "max_turn" in log.payload else {})}
+                if "report" in log.payload
+                else {}
+            ),
             session_id=log.playthrough_id,
             chapter_id=log.chapter_id,
             turn=log.turn_number,
