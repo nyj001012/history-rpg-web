@@ -1,10 +1,11 @@
 from .config import ChapterConfig
-from .story_arc import REVOLUTION_OPENING_DATE
+from .story_arc import REVOLUTION_MAX_TURN, REVOLUTION_OPENING_DATE
 
 
 CHAPTERS = {
     "ch1_revolution": ChapterConfig(
         chapter_id="ch1_revolution",
+        max_turn=REVOLUTION_MAX_TURN,
         opening=(
             "1789년 5월 4일 저녁, 파리의 빵집 앞에 아직 줄이 남아 있습니다. "
             "내일 베르사유에서 삼부회가 열린다는 소식이 퍼졌지만, "

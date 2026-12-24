@@ -23,6 +23,8 @@ class GMTurnContext:
     scene_id: int
     recent_history: tuple[TurnRecord, ...]
     player_input: str
+    max_turn: int = 20
+    result_turn: int | None = None
     historical_sources: tuple[HistoricalSourceDocument, ...] = ()
     focus_source: HistoricalSourceDocument | None = None
     opening_narrative: str | None = None

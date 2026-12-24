@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
+from functools import partial
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from pymongo.errors import PyMongoError
@@ -27,7 +28,9 @@ from .infrastructure.openai_compatible import (
     create_openai_compatible_client,
     create_openai_compatible_transport,
 )
-from .infrastructure.historical_source_store import HistoricalSourceStore, opening_sources, turn_sources
+from .infrastructure.historical_source_store import (
+    HistoricalSourceStore, opening_sources, read_turn_part_order, turn_sources,
+)
 from .infrastructure.openai_images import (
     OpenAISceneImageGenerator,
     load_scene_instruction,
@@ -265,7 +268,12 @@ def create_app(
                 session.require_active()
                 source_store: HistoricalSourceStore | None = request.app.state.historical_sources
                 previous_turn, previous_scene = session.turn, session.scene_id
-                source_window = await turn_sources(source_store, session.chapter, session.turn)
+                source_turn = session.turn
+                if session.uses_revolution_pacing:
+                    source_turn += 1
+                source_window = await turn_sources(
+                    source_store, session.chapter, source_turn, max_turn=session.max_turn,
+                )
                 opening_narrative = (
                     session.first_scene.narrative
                     if previous_turn == 1 and session.first_scene is not None else None
@@ -274,6 +282,8 @@ def create_app(
                     GMTurnContext(
                         chapter_id=session.chapter.chapter_id,
                         turn=session.turn,
+                        result_turn=session.turn + 1,
+                        max_turn=session.max_turn,
                         current_trust=session.current_trust,
                         persona=session.persona,
                         stats=session.stats,
@@ -298,7 +308,7 @@ def create_app(
             raise HTTPException(status_code=409, detail="이미 종료된 게임 세션입니다.") from None
         save_result_code = await after_turn_confirmed(
             store, owner_id, session, previous_turn, previous_scene,
-            source_store.read_part_order if source_store is not None else None,
+            partial(read_turn_part_order, source_store, revolution_pacing=session.uses_revolution_pacing),
         )
         save_response = _TURN_SAVE_RESPONSES[save_result_code]
         if save_response.status == "failed":
