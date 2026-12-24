@@ -19,14 +19,14 @@ def test_game_session_can_start_and_finish_without_provider(publish_assets):
         )
 
         action = {"session_id": opening["session_id"], "player_input": "광장을 살핀다"}
-        for expected_turn in range(2, 21):
+        for expected_turn in range(2, 43):
             response = client.post("/api/game/turn", json=action)
             assert response.status_code == 200
             result = response.json()
             assert (result["turn"], result["current_trust"], result["asset_key"]) == (
                 expected_turn, 50, "ch1_revolution_scene_08"
             )
-            expected_ending = "turn_limit_reached" if expected_turn == 20 else None
+            expected_ending = "turn_limit_reached" if expected_turn == 42 else None
             assert result["ending"] == expected_ending
 
         assert client.post("/api/game/turn", json=action).status_code == 409
@@ -118,7 +118,7 @@ def test_report_snapshots_survive_history_rotation_and_forced_ending():
     sessions = [GameSession(key, CHAPTERS["ch1_revolution"]) for key in ("a", "b")]
     for session in sessions:
         session.opening_response().report.persona.clear()
-    for i in range(19):
+    for i in range(41):
         for session, tendency in zip(sessions, ("moderate", "madness"), strict=True):
             result = session.apply_decision("행동", GMDecision(
                 narrative="장면", tendency=tendency, trust_delta=0, wealth_delta=1, scene_id=1
@@ -126,7 +126,7 @@ def test_report_snapshots_survive_history_rotation_and_forced_ending():
             result.report.persona.clear()
     for session, score in zip(sessions, (0, 100), strict=True):
         assert session.ending
-        assert list(session.reports) == list(range(1, 21))
+        assert list(session.reports) == list(range(1, 43))
         assert len(session.recent_history) == 4
         for turn, report in session.reports.items():
             assert report.persona

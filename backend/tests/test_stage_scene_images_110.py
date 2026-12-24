@@ -10,13 +10,13 @@ from test_game_api import CHAPTER, START, FakeGMTransport, decision, start, turn
 from test_scene_images_api import COOKIE, Generator, app_with, database, empty_database, finished, image_record
 
 
-STAGE_ENTRIES = [1] * 4 + [5] * 7 + [12] * 5 + [17] * 2 + [19, 20]
+STAGE_ENTRIES = [1] * 4 + [5] * 12 + [17] * 12 + [29] * 6 + [35] * 7 + [42]
 
 
 def scripted_turns():
     return [
         decision(scene_id=3 if number == 2 else 2, narrative=f"혁명 진행 {number}")
-        for number in range(2, 21)
+        for number in range(2, 43)
     ]
 
 
@@ -25,16 +25,16 @@ def test_revolution_reuses_image_across_sources_and_changes_it_at_stage_boundary
     gm = FakeGMTransport(*scripted_turns())
     with TestClient(main.create_app(gm_transport=gm)) as client:
         opening = start(client)
-        responses = [opening] + [turn(client, opening["session_id"]) for _ in range(19)]
+        responses = [opening] + [turn(client, opening["session_id"]) for _ in range(41)]
     assert [r["scene_entry_turn"] for r in responses] == STAGE_ENTRIES
     assert [r["scene_image"]["entry_turn"] for r in responses] == STAGE_ENTRIES
     assert responses[1]["scene_id"] != responses[2]["scene_id"]
     assert responses[3]["scene_id"] == responses[4]["scene_id"]
-    assert responses[-1]["ending_scene_entry_turn"] == 20
+    assert responses[-1]["ending_scene_entry_turn"] == 42
 
 
 def test_missing_stage_keeps_revolution_image_and_uses_scene_fallback_for_other_chapter(monkeypatch):
-    async def missing_sources(*args):
+    async def missing_sources(*args, **kwargs):
         return HistoricalSourceWindow()
 
     monkeypatch.setenv("DB_URI", "")
@@ -53,10 +53,10 @@ def test_missing_stage_keeps_revolution_image_and_uses_scene_fallback_for_other_
 def test_missing_focus_inside_development_does_not_reset_image_stage(monkeypatch):
     real_turn_sources = main.turn_sources
 
-    async def briefly_missing_sources(store, chapter, current_turn):
+    async def briefly_missing_sources(store, chapter, current_turn, **kwargs):
         if current_turn == 6:
             return HistoricalSourceWindow()
-        return await real_turn_sources(store, chapter, current_turn)
+        return await real_turn_sources(store, chapter, current_turn, **kwargs)
 
     monkeypatch.setenv("DB_URI", "")
     monkeypatch.setattr(main, "turn_sources", briefly_missing_sources)
@@ -115,7 +115,7 @@ def test_stage_image_entries_survive_restart_and_match_saved_history(database, m
         history = database.clear_endings.find_one({"playthrough_id": session})["snapshot"]["history"]
         assert [item["scene_entry_turn"] for item in history] == STAGE_ENTRIES
         ending = client.get("/api/game/endings").json()["items"][0]
-        assert ending["scene_image"]["entry_turn"] == 20
+        assert ending["scene_image"]["entry_turn"] == 42
     assert len(generator.calls) == 6
 
 

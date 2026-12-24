@@ -60,6 +60,8 @@ def serialize_context(context: GMTurnContext) -> str:
         {
             "chapter_id": context.chapter_id,
             "turn": context.turn,
+            "result_turn": context.result_turn if context.result_turn is not None else context.turn + 1,
+            "max_turn": context.max_turn,
             "persona": [item.model_dump() for item in context.persona],
             "stats": context.stats.model_dump(),
             "current_trust": context.current_trust,
@@ -74,7 +76,7 @@ def serialize_context(context: GMTurnContext) -> str:
                     "player_input": record.player_input,
                     "response": record.response.model_dump(
                         mode="json",
-                        exclude={"session_id", "report", "scene_entry_turn", "scene_image", "ending_scene_entry_turn"},
+                        exclude={"session_id", "report", "max_turn", "scene_entry_turn", "scene_image", "ending_scene_entry_turn"},
                     ),
                 }
                 for record in context.recent_history

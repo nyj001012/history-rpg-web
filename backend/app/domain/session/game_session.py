@@ -9,7 +9,9 @@ from ...schemas.persona import InitialStats, Opening, Persona, PersonaAttribute,
 from ...schemas.responses import StartResponse, GameTurn
 from .scene_record import RecordedStart, RecordedTurn
 from ..chapter.config import ChapterConfig
-from ..chapter.story_arc import NarrativeStage, source_position, stage_for_source
+from ..chapter.story_arc import (
+    NarrativeStage, REVOLUTION_CHAPTER_ID, REVOLUTION_MAX_TURN, source_position, stage_for_source,
+)
 from .constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
 from .exceptions import SessionEnded
 from .snapshot import HistoryEntry, SessionSnapshot
@@ -49,6 +51,7 @@ class GameSession:
     session_id: str
     chapter: ChapterConfig
     turn: int = field(init=False, default=1)
+    max_turn: int = field(init=False)
     opening: InitVar[Opening | None] = None
     first_scene: RecordedStart | None = field(init=False)
     persona: Persona = field(init=False)
@@ -66,6 +69,7 @@ class GameSession:
     )
 
     def __post_init__(self, opening: Opening | None) -> None:
+        self.max_turn = self.chapter.max_turn
         opening = opening or default_opening(self.chapter)
         self.persona = list(opening.persona)
         self.stats = PlayerStats(
@@ -81,6 +85,7 @@ class GameSession:
             session_id=self.session_id,
             chapter_id=self.chapter.chapter_id,
             turn=1,
+            max_turn=self.max_turn,
             narrative=opening.narrative,
             persona=self.persona,
             stats=self.stats,
@@ -93,6 +98,10 @@ class GameSession:
     @property
     def current_trust(self) -> int:
         return self.stats.trust
+
+    @property
+    def uses_revolution_pacing(self) -> bool:
+        return self.chapter.chapter_id == REVOLUTION_CHAPTER_ID and self.max_turn == REVOLUTION_MAX_TURN
 
     def opening_response(self) -> StartResponse:
         if not isinstance(self.first_scene, StartResponse):
@@ -186,8 +195,8 @@ class GameSession:
     def ends_part(self, previous_turn: int, previous_scene: int, sources: Sequence[str]) -> bool:
         if not sources or previous_scene == self.scene_id:
             return False
-        previous = source_position(previous_turn, self.chapter.max_turn, len(sources))
-        current = source_position(self.turn, self.chapter.max_turn, len(sources))
+        previous = source_position(previous_turn, self.max_turn, len(sources), self.chapter.chapter_id)
+        current = source_position(self.turn, self.max_turn, len(sources), self.chapter.chapter_id)
         return current > previous and sources[current] != sources[previous]
 
     def apply_decision(
@@ -200,7 +209,7 @@ class GameSession:
         ending = decision.ending
         if trust == 0:
             ending = TRUST_DEPLETED
-        elif turn >= self.chapter.max_turn:
+        elif turn >= self.max_turn:
             ending = TURN_LIMIT_REACHED
 
         stats = PlayerStats(
@@ -215,6 +224,7 @@ class GameSession:
             session_id=self.session_id,
             chapter_id=self.chapter.chapter_id,
             turn=turn,
+            max_turn=self.max_turn,
             narrative=decision.narrative,
             tendency=decision.tendency,
             trust_delta=trust - self.current_trust,

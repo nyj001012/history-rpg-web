@@ -32,7 +32,7 @@ class RecordedTurn(PlayerResponse):
     model_config = ConfigDict(frozen=True)
     session_id: NonEmptyText
     chapter_id: NonEmptyText
-    turn: int = Field(ge=2, le=20)
+    turn: int = Field(ge=2)
     narrative: NonEmptyText
     tendency: Tendency
     trust_delta: TrustDelta
