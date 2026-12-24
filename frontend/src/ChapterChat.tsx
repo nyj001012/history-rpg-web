@@ -932,6 +932,16 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
             onToggleDashboard={() => setShowDashboard((previous) => !previous)}
           />}
           {game.session && (
+            <div className="chat-turn-progress">
+              {typeof game.session.max_turn === 'number' && game.session.max_turn > 0 ? (
+                <>
+                  <span>{game.session.turn} / {game.session.max_turn}턴</span>
+                  <progress aria-label="턴 진행도" value={game.session.turn} max={game.session.max_turn} />
+                </>
+              ) : <span>{game.session.turn}턴</span>}
+            </div>
+          )}
+          {game.session && (
             <button type="button" className="chat-game-button" disabled={!game.canSave} onClick={() => void game.save()}>
               {game.alreadySaved ? '저장됨' : '저장'}
             </button>
@@ -962,7 +972,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
             followLog.current = scrollHeight - scrollTop - clientHeight <= 24;
           }}
         >
-          <div className="chat-date-marker">{scenario.day}{game.session && `, ${game.session.turn}턴`}</div>
+          <div className="chat-date-marker">{scenario.day}</div>
           {log.map((entry, index) => <ChatLogEntry key={index} entry={entry} reduceMotion={reduceMotion} />)}
           {game.session && game.ending !== null && (
             <section className="chat-ending" aria-labelledby="chat-ending-heading">

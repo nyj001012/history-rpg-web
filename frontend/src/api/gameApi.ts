@@ -21,6 +21,7 @@ export type PlayerStatusReport = {
 };
 
 type GameResponse = {
+  max_turn?: number;
   scene_entry_turn?: number | null;
   scene_image?: SceneImageStatus | null;
   session_id: string;
