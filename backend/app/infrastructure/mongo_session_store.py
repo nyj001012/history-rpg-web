@@ -71,6 +71,7 @@ def _restore_stats(data: dict[str, Any]) -> PlayerStats:
 def _session_state(session: GameSession) -> dict[str, Any]:
     return {
         "turn": session.turn,
+        "max_turn": session.max_turn,
         "persona": [item.model_dump() for item in session.persona],
         "stats": session.stats.model_dump(),
         **({"opening": session.first_scene.model_dump(
@@ -405,6 +406,7 @@ class MongoSessionStore:
             playthrough.playthrough_id,
             self._chapters[playthrough.chapter_id],
         )
+        session.max_turn = playthrough.state.get("max_turn", 20)
         session.turn = playthrough.state["turn"]
         session.stats = _restore_stats(playthrough.state)
         first_scene = playthrough.state.get("opening")
@@ -413,7 +415,8 @@ class MongoSessionStore:
         if first_scene is not None:
             model = StartResponse if "report" in first_scene else RecordedStart
             session.first_scene = model.model_validate({
-                **first_scene, "persona": session.persona
+                **first_scene, "persona": session.persona,
+                **({"max_turn": session.max_turn} if model is StartResponse else {}),
             })
         session.scene_id = playthrough.state["scene_id"]
         if "scene_entry_turn" in playthrough.state:
