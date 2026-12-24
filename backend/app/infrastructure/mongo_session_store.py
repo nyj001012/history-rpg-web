@@ -318,7 +318,7 @@ class MongoSessionStore:
         ending = ClearEndingDocument(
             playthrough_id=document.session_id, chapter_id=document.chapter_id,
             ending_code=document.ending, ending_title=document.ending,
-            final_stats=row["state"], real_history_diff="", cleared_at=row["finished_at"],
+            final_stats=row["state"], cleared_at=row["finished_at"],
             user_id=owner_id, ending_scene_entry_turn=document.history[-1].scene_entry_turn,
             snapshot=document,
         )
@@ -594,7 +594,6 @@ class MongoSessionStore:
             # The domain only supplies an ending code at this point.
             ending_title=session.ending,
             final_stats=_session_state(session),
-            real_history_diff="",
             cleared_at=cleared_at,
             user_id=user_id,
             ending_scene_entry_turn=entry_turn,

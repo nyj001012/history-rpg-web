@@ -181,7 +181,7 @@ class SceneImageService:
                 chapter_id=record.chapter_id,
                 ending_code=record.ending_code,
                 ending_title=record.ending_title,
-                real_history_diff=record.real_history_diff or None,
+                real_history_diff=None,
                 ended_at=utc_date(record.cleared_at),
                 scene_image=status,
             ))
