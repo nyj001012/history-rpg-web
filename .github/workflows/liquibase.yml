@@ -49,7 +49,7 @@ jobs:
           liquibase update
           check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 1);'
           check_mongo "$fixture"$'\n''assertRevolutionStages(true);'
-          liquibase rollback-count 2
+          liquibase rollback-count 3
           check_mongo 'assert(db.DATABASECHANGELOG.countDocuments({id: "smoke-create-index"}) === 0); assert(!db.getCollectionNames().includes("liquibase_smoke"));'
           check_mongo "$fixture"$'\n''assertRevolutionStages(false);'
           liquibase update
