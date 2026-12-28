@@ -90,6 +90,8 @@ class MongoProgressSaveStore:
     async def _complete(self, key: dict, intent: dict) -> bool:
         if intent["kind"] == "turn":
             return await self._complete_turn(key, intent)
+        if intent["kind"] == "rewind":
+            return await self._complete_rewind(key, intent)
         if intent["kind"] == "archive":
             await self._complete_archive(key, intent)
             return True
@@ -108,6 +110,32 @@ class MongoProgressSaveStore:
             await self._finish(key, intent)
             return True
         return await self._complete_save(key, intent)
+
+    async def read_resume_slot(self, owner_id: str, chapter_id: str) -> tuple[int, dict | None]:
+        key = self._key(owner_id, chapter_id)
+        current = await self._idle(key, continue_after_archive_failure=True)
+        return current["version"], await self.progress.find_one(key)
+
+    async def rewind_playthrough(
+        self, owner_id: str, chapter_id: str, version: int, match: dict, update: list[dict],
+        operation_id: str,
+    ) -> bool:
+        key = self._key(owner_id, chapter_id)
+        intent = {"id": operation_id, "kind": "rewind", "match": match, "update": update}
+        if not await self._bind(key, {"version": version}, intent):
+            return False
+        return await self._complete_rewind(key, intent)
+
+    async def _complete_rewind(self, key: dict, intent: dict) -> bool:
+        # The update changes the generation in its match, so a retried intent
+        # can never rewind again after a new turn or a later rewind.
+        result = await self.playthroughs.update_one(intent["match"], intent["update"])
+        committed = result.matched_count or await self.playthroughs.find_one(
+            {**key, "playthrough_id": intent["match"]["playthrough_id"], "rewind_operation": intent["id"]},
+            {"_id": 1},
+        )
+        await self._finish(key, intent)
+        return bool(committed)
 
     async def _complete_turn(self, key: dict, intent: dict) -> bool:
         match = intent["match"]
@@ -186,18 +214,21 @@ class MongoProgressSaveStore:
         await self._finish(key, intent, document["run_order"])
         return True
 
-    async def save_if_current(self, owner_id: str, snapshot: ProgressSnapshotDocument) -> str:
+    async def save_if_current(
+        self, owner_id: str, snapshot: ProgressSnapshotDocument, *,
+        rewind_operation: str | None = None, image_stage: str | None = None,
+    ) -> str:
         key = self._key(owner_id, snapshot.chapter_id)
         while True:
             current = await self._idle(key, continue_after_archive_failure=True)
             original = await self.playthroughs.find_one({
                 **key, "playthrough_id": snapshot.session_id,
-            }, {"status": 1, "state.turn": 1, "run_order": 1})
+            }, {"status": 1, "state.turn": 1, "run_order": 1, "rewind_operation": 1})
             if not original:
                 return "session_not_found"
             if original["status"] != "active":
                 return "session_ended"
-            if original["state"]["turn"] != snapshot.turn:
+            if original["state"]["turn"] != snapshot.turn or original.get("rewind_operation") != rewind_operation:
                 return "turn_mismatch"
             if not original.get("run_order"):
                 return "save_failed"
@@ -220,6 +251,7 @@ class MongoProgressSaveStore:
                 "document": {
                     **key, "playthrough_id": snapshot.session_id, "run_order": run_order,
                     "turn": snapshot.turn, "snapshot": snapshot.model_dump(),
+                    "image_stage": image_stage,
                     # PyMongo decodes BSON datetimes as naive UTC by default.
                     "saved_at": datetime.now(UTC).replace(tzinfo=None, microsecond=0),
                 },

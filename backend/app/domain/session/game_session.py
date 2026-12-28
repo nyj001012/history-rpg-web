@@ -60,6 +60,7 @@ class GameSession:
     scene_entry_turn: int = field(init=False, default=1)
     image_stage: NarrativeStage | None = field(init=False, default=None)
     ending: str | None = field(init=False, default=None)
+    rewind_operation: str | None = field(init=False, default=None)
     reports: dict[int, PlayerStatusReport] = field(init=False, default_factory=dict)
     _count: int = field(init=False, default=0)
     _weighted_sum: int = field(init=False, default=0)
@@ -181,6 +182,54 @@ class GameSession:
             report=self.reports.get(self.turn), current_trust=self.current_trust,
             is_ended=self.ending is not None, ending=self.ending, history=entries,
         ).model_copy(deep=True)
+
+    def restore_checkpoint(self, snapshot: SessionSnapshot, records: list[TurnRecord]) -> None:
+        if (
+            snapshot.session_id != self.session_id or snapshot.chapter_id != self.chapter.chapter_id
+            or snapshot.is_ended or snapshot.ending is not None
+            or not 1 <= snapshot.turn <= self.turn or snapshot.turn >= self.max_turn
+            or snapshot.stats.trust != snapshot.current_trust
+        ):
+            raise ValueError("진행 저장의 회차 상태가 올바르지 않습니다.")
+        if [entry.turn for entry in snapshot.history] != list(range(1, snapshot.turn + 1)):
+            raise ValueError("저장한 진행 이력이 연속되지 않습니다.")
+        if [record.turn for record in records] != list(range(2, snapshot.turn + 1)):
+            raise ValueError("저장한 턴의 확정 이력이 연속되지 않습니다.")
+        responses = [self.first_scene, *(record.response for record in records)]
+        for entry, response in zip(snapshot.history, responses, strict=True):
+            if (
+                response is None or response.session_id != self.session_id
+                or response.chapter_id != self.chapter.chapter_id or response.scene_id != entry.scene_id
+                or response.narrative != entry.narrative or response.choices != entry.choices
+                or entry.scene_entry_turn > entry.turn
+            ):
+                raise ValueError("저장한 장면과 확정 이력이 일치하지 않습니다.")
+        for entry, record in zip(snapshot.history[:-1], records, strict=True):
+            if entry.player_input != record.player_input:
+                raise ValueError("저장한 행동과 확정 이력이 일치하지 않습니다.")
+        last = snapshot.history[-1]
+        if last.scene_id != snapshot.scene_id or last.player_input is not None:
+            raise ValueError("저장한 마지막 장면이 올바르지 않습니다.")
+
+        self.turn = snapshot.turn
+        self.persona = snapshot.persona
+        self.stats = snapshot.stats
+        self.scene_id = snapshot.scene_id
+        self.scene_entry_turn = last.scene_entry_turn
+        self.ending = None
+        self.confirmed_history = records.copy()
+        self.recent_history.clear()
+        self.recent_history.extend(records)
+        self._restore_checkpoint_reports(snapshot, records)
+
+    def _restore_checkpoint_reports(self, snapshot: SessionSnapshot, records: list[TurnRecord]) -> None:
+        opening = getattr(self.first_scene, "report", None)
+        self.restore_reports(opening, [
+            ReportRecord(record.turn, record.response.tendency, getattr(record.response, "report", None))
+            for record in records
+        ])
+        latest = records[-1].response.tendency if records else None
+        self.reports[self.turn] = snapshot.report or self._report(self.stats, latest, None)
 
     @staticmethod
     def _previous_image_entry(

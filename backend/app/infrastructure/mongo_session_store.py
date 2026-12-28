@@ -13,6 +13,7 @@ from pydantic import TypeAdapter
 from pymongo import ASCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
+from ..application.historical_sources import source_stage
 from ..domain.chapter.config import ChapterConfig
 from ..domain.chapter.constants import CHAPTERS
 from ..domain.chapter.story_arc import NarrativeStage
@@ -35,12 +36,22 @@ from ..domain.session.snapshot import SessionSnapshot
 from ..domain.session.scene_images import Playthrough, freeze_appearance
 from ..schemas.persona import Opening, Persona, PlayerStats
 from ..schemas.responses import RecordedStart, RecordedTurn, StartResponse, GameTurn
+from .historical_source_store import HistoricalSourceStore, turn_sources
 from .mongodb import MAX_BSON_DOCUMENT_BYTES
 from .progress_save_store import MongoProgressSaveStore
-from .scene_image_store import make_scene_update
+from .scene_image_store import make_scene_update, rewind_scene_images
 
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class TurnRewound(Exception):
+    pass
+
+
+class _MongoSnapshot(SessionSnapshot):
+    rewind_operation: str | None
+    image_stage: NarrativeStage | None
 
 
 # Stores on the same event loop share locks without retaining idle session IDs.
@@ -150,6 +161,7 @@ class MongoSessionStore:
         self._style_available = style_available
         self._progress = MongoProgressSaveStore(database) if enable_progress_saves else None
         self._images = database[COLLECTION_SCENE_IMAGES]
+        self._historical_sources = HistoricalSourceStore(database)
 
     @property
     def scene_images_enabled(self) -> bool:
@@ -234,6 +246,7 @@ class MongoSessionStore:
                 row = await self._playthroughs.find_one({"playthrough_id": session_id})
             playthrough = PlaythroughDocument.model_validate(row)
             session = await self._restore(playthrough)
+            session.rewind_operation = row.get("rewind_operation")
             previous_turn = session.turn
 
             yield session
@@ -253,7 +266,10 @@ class MongoSessionStore:
         row = await self._playthroughs.find_one({"playthrough_id": session.session_id, "user_id": owner_id})
         if row is None:
             raise SessionNotFound
-        if row["state"]["turn"] != session.turn or row["chapter_id"] != session.chapter.chapter_id:
+        if (
+            row["state"]["turn"] != session.turn or row["chapter_id"] != session.chapter.chapter_id
+            or row.get("rewind_operation") != session.rewind_operation
+        ):
             raise ValueError("저장할 회차의 확정 상태가 다릅니다.")
         return await self._take_snapshot_from_playthrough(row)
 
@@ -265,9 +281,106 @@ class MongoSessionStore:
         existing_entries = sorted(
             job.key.entry_turn for job in playthrough.scene_images.jobs.values()
         ) if playthrough.scene_images is not None else []
-        return session.snapshot(
+        snapshot = session.snapshot(
             session.turn, records, image_ids, existing_image_entries=existing_entries,
         )
+        return _MongoSnapshot(
+            **snapshot.model_dump(), rewind_operation=row.get("rewind_operation"),
+            image_stage=session.image_stage,
+        )
+
+    async def resume_saved_game(self, owner_id: str, chapter_id: str) -> tuple[GameSession, list[TurnRecord]] | None:
+        if self._progress is None or owner_id == "anonymous":
+            return None
+        for _ in range(3):
+            version, slot = await self._progress.read_resume_slot(owner_id, chapter_id)
+            if slot is None:
+                return None
+            key = {"user_id": owner_id, "chapter_id": chapter_id, "playthrough_id": slot["playthrough_id"]}
+            row = await self._playthroughs.find_one(key)
+            if row is None:
+                raise ValueError("저장한 회차를 찾을 수 없습니다.")
+            if row["status"] != "active" or await self._clear_endings.find_one(key, {"_id": 1}):
+                return None
+            session, records, logs = await self._restore_resume_checkpoint(row, slot)
+            operation = token_urlsafe(24)
+            match = {**key, "status": "active", "state.turn": row["state"]["turn"],
+                     "rewind_operation": row.get("rewind_operation", {"$exists": False})}
+            update = self._rewind_update(row, session, logs, operation)
+            if await self._progress.rewind_playthrough(owner_id, chapter_id, version, match, update, operation):
+                return session, records
+        raise ValueError("진행 저장이 불러오는 동안 변경되었습니다.")
+
+    async def _restore_resume_checkpoint(
+        self, row: dict[str, Any], slot: dict[str, Any],
+    ) -> tuple[GameSession, list[TurnRecord], list[PlayLogDocument]]:
+        snapshot = ProgressSnapshotDocument.model_validate(slot["snapshot"])
+        if slot["turn"] != snapshot.turn or snapshot.turn > row["state"]["turn"]:
+            raise ValueError("저장 턴과 스냅샷이 일치하지 않습니다.")
+        if row["state"].get("ending") is not None:
+            raise ValueError("진행 중 회차에 엔딩 상태가 있습니다.")
+        if not snapshot.history:
+            raise ValueError("저장한 진행 이력이 비어 있습니다.")
+        embedded = row.get("turn_history")
+        playthrough = PlaythroughDocument.model_validate({
+            **row,
+            "state": {
+                **row["state"],
+                "turn": snapshot.turn,
+                "scene_id": snapshot.scene_id,
+                "scene_entry_turn": snapshot.history[-1].scene_entry_turn,
+                "image_stage": None,
+                "stats": snapshot.stats.model_dump(),
+                "current_trust": snapshot.current_trust,
+                "persona": snapshot.persona,
+                "ending": None,
+            },
+            "scene_images": None,
+            "turn_history": (
+                [log for log in embedded if log["turn_number"] <= snapshot.turn]
+                if embedded is not None else None
+            ),
+        })
+        logs = await self._read_confirmed_logs(playthrough)
+        records = [_turn_record(log) for log in logs]
+        session = self._restore_session(playthrough, records)
+        session.restore_checkpoint(SessionSnapshot.model_validate(snapshot.model_dump()), records)
+        session.image_stage = await self._checkpoint_image_stage(session, row, slot)
+        return session, records, logs
+
+    async def _checkpoint_image_stage(
+        self, session: GameSession, row: dict[str, Any], slot: dict[str, Any],
+    ) -> NarrativeStage | None:
+        if "image_stage" in slot:
+            return TypeAdapter(NarrativeStage | None).validate_python(slot["image_stage"])
+        if session.turn == row["state"]["turn"] and "image_stage" in row["state"]:
+            return TypeAdapter(NarrativeStage | None).validate_python(row["state"]["image_stage"])
+        if session.turn == 1:
+            return GameSession(session.session_id, session.chapter).image_stage
+        source_turn = session.turn if session.uses_revolution_pacing else session.turn - 1
+        window = await turn_sources(self._historical_sources, session.chapter, source_turn, max_turn=session.max_turn)
+        return source_stage(window.focus) if window.focus is not None else None
+
+    @staticmethod
+    def _rewind_update(
+        row: dict[str, Any], session: GameSession, logs: Sequence[PlayLogDocument], operation: str,
+    ) -> list[dict]:
+        now = datetime.now(UTC)
+        changes = {
+            "state": _session_state(session),
+            "turn_history": [log.model_dump() for log in logs],
+            "rewind_operation": operation,
+            "last_save_turn_operation": operation,
+            "committed_turn_operations": {
+                number: marker for number, marker in row.get("committed_turn_operations", {}).items()
+                if int(number) <= session.turn
+            },
+            "updated_at": now,
+        }
+        update = [{"$set": {field: {"$literal": value} for field, value in changes.items()}}]
+        if row.get("scene_images") is not None:
+            update.extend(rewind_scene_images(session.turn, session.scene_entry_turn, now))
+        return update
 
     async def _read_snapshot_image_ids(
         self, row: Mapping[str, Any], owner_id: str,
@@ -288,6 +401,10 @@ class MongoSessionStore:
     async def save_if_current(self, owner_id: str, snapshot: SessionSnapshot) -> str:
         assert self._progress is not None
         document = ProgressSnapshotDocument.model_validate(snapshot.model_dump())
+        if isinstance(snapshot, _MongoSnapshot):
+            return await self._progress.save_if_current(
+                owner_id, document, rewind_operation=snapshot.rewind_operation, image_stage=snapshot.image_stage,
+            )
         return await self._progress.save_if_current(owner_id, document)
 
     async def archive_once(self, owner_id: str, snapshot: SessionSnapshot) -> None:
@@ -457,6 +574,7 @@ class MongoSessionStore:
         match = self._turn_commit_filter(session.session_id, previous_turn)
 
         if self._progress is not None:
+            match["rewind_operation"] = session.rewind_operation or {"$exists": False}
             await self._save_embedded_turns(playthrough, match, changes, logs, now, new_jobs, owner)
             return
 
@@ -578,7 +696,7 @@ class MongoSessionStore:
             assert self._progress is not None
             committed = await self._progress.commit_turn(owner, playthrough.chapter_id, match, update)
         if not committed:
-            raise RuntimeError("The stored session changed while saving the turn")
+            raise TurnRewound
 
     @staticmethod
     def _ending_document(

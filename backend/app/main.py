@@ -35,12 +35,13 @@ from .infrastructure.openai_images import (
     OpenAISceneImageGenerator,
     load_scene_instruction,
 )
-from .infrastructure.mongo_session_store import MongoSessionStore
+from .infrastructure.mongo_session_store import MongoSessionStore, TurnRewound
 from .infrastructure.mongodb import create_mongo_client, get_database
 from .infrastructure.mongodb_indexes import ensure_indexes
 from .infrastructure.session_store import SessionStore
 from .infrastructure.scene_image_store import SceneImageStore
 from .logger import configure_logging
+from .resume_routes import router as resume_router
 from .scene_image_routes import GUEST_COOKIE, router as scene_image_router
 from .schemas.game_save import (
     AutomaticSaved, AutomaticSaveFailed, EndingArchived, EndingArchiveFailed,
@@ -156,6 +157,7 @@ def create_app(
     server = FastAPI(title="대체역사 시뮬레이터", lifespan=lifespan)
     server.add_api_route("/api/health", health, methods=["GET"])
     server.include_router(scene_image_router)
+    server.include_router(resume_router)
 
     @server.post(
         "/api/game/start",
@@ -252,7 +254,7 @@ def create_app(
         response_model=TurnResponse,
         responses={
             404: {"model": Error, "description": "존재하지 않는 세션"},
-            409: {"model": Error, "description": "이미 종료된 세션"},
+            409: {"model": Error, "description": "종료됐거나 요청 도중 변경된 회차"},
         },
         operation_id="playTurn",
     )
@@ -306,6 +308,8 @@ def create_app(
             raise HTTPException(status_code=404, detail="게임 세션을 찾을 수 없습니다.") from None
         except SessionEnded:
             raise HTTPException(status_code=409, detail="이미 종료된 게임 세션입니다.") from None
+        except TurnRewound:
+            raise HTTPException(status_code=409, detail="회차가 변경되었습니다. 다시 불러와 주세요.") from None
         save_result_code = await after_turn_confirmed(
             store, owner_id, session, previous_turn, previous_scene,
             partial(read_turn_part_order, source_store, revolution_pacing=session.uses_revolution_pacing),
