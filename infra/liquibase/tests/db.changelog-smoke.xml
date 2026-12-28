@@ -6,6 +6,9 @@
     xsi:schemaLocation="
       http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd
       http://www.liquibase.org/xml/ns/mongodb http://www.liquibase.org/xml/ns/mongodb/liquibase-mongodb-latest.xsd">
+    <changeSet id="smoke-baseline" author="history-rpg" runInTransaction="false">
+        <tagDatabase tag="smoke-start"/>
+    </changeSet>
     <include file="../changelog/db.changelog.xml" relativeToChangelogFile="true"/>
     <changeSet id="smoke-create-index" author="history-rpg" runInTransaction="false">
         <mongodb:runCommand>

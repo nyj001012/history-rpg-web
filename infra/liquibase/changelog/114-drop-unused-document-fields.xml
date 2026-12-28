@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:mongodb="http://www.liquibase.org/xml/ns/mongodb"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="
+      http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd
+      http://www.liquibase.org/xml/ns/mongodb http://www.liquibase.org/xml/ns/mongodb/liquibase-mongodb-latest.xsd">
+    <changeSet id="114-drop-unused-document-fields" author="history-rpg" runInTransaction="false">
+        <comment>미사용 문서 필드(metadata, summarized_memory, excerpt, source_type, tags, real_history_diff) 제거</comment>
+        <mongodb:runCommand>
+            <mongodb:command>{
+              "update": "historical_sources",
+              "updates": [
+                {"q": {}, "u": {"$unset": {"excerpt": "", "source_type": "", "tags": "", "metadata": ""}}, "multi": true}
+              ]
+            }</mongodb:command>
+        </mongodb:runCommand>
+        <mongodb:runCommand>
+            <mongodb:command>{
+              "update": "chapters",
+              "updates": [
+                {"q": {}, "u": {"$unset": {"metadata": ""}}, "multi": true}
+              ]
+            }</mongodb:command>
+        </mongodb:runCommand>
+        <mongodb:runCommand>
+            <mongodb:command>{
+              "update": "playthroughs",
+              "updates": [
+                {"q": {}, "u": {"$unset": {"summarized_memory": ""}}, "multi": true}
+              ]
+            }</mongodb:command>
+        </mongodb:runCommand>
+        <mongodb:runCommand>
+            <mongodb:command>{
+              "update": "clear_endings",
+              "updates": [
+                {"q": {}, "u": {"$unset": {"real_history_diff": ""}}, "multi": true}
+              ]
+            }</mongodb:command>
+        </mongodb:runCommand>
+        <rollback/>
+    </changeSet>
+</databaseChangeLog>

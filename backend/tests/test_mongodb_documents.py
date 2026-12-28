@@ -79,10 +79,7 @@ def historical_source_data():
         "event_sort_key": "1789-07-14",
         "title": "당일 기록",
         "summary": "사건이 발생한 날에 남은 기록을 정리했다.",
-        "excerpt": "목격자의 기록을 발췌했다.",
-        "source_type": "primary",
         "key_figures": ["기록자"],
-        "tags": ["편지", "프랑스 혁명"],
         "citations": [
             {
                 "source_name": "목격자의 편지",
@@ -99,10 +96,6 @@ def historical_source_data():
                 "note": None,
             },
         ],
-        "metadata": {
-            "archive": {"shelf": "A12", "pages": [2, 3]},
-            "transcriptions": [{"language": "fr", "verified": True}, None],
-        },
     }
 
 
