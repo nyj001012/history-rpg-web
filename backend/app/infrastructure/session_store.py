@@ -1,14 +1,16 @@
 from asyncio import Lock
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from secrets import token_urlsafe
 
 from ..domain.chapter.config import ChapterConfig
+from ..domain.chapter.story_arc import NarrativeStage
 from ..domain.documents.progress_saves import ProgressSaveDocument, ProgressSnapshotDocument
 from ..domain.session.exceptions import SessionNotFound
-from ..domain.session.game_session import GameSession
+from ..domain.session.game_session import GameSession, TurnRecord
 from ..domain.session.snapshot import SessionSnapshot
 from ..schemas.persona import Opening
 
@@ -19,6 +21,7 @@ class _SessionEntry:
     user_id: str | None
     run_order: int
     lock: Lock = field(default_factory=Lock)
+    saved_image_stage: NarrativeStage | None = None
 
 
 class SessionStore:
@@ -62,9 +65,31 @@ class SessionStore:
             yield entry.session
 
     async def read_snapshot(self, session: GameSession, owner_id: str | None) -> SessionSnapshot:
-        if owner_id is None or self._entries[session.session_id].user_id != owner_id:
+        entry = self._entries[session.session_id]
+        if owner_id is None or entry.user_id != owner_id or entry.session is not session:
             raise SessionNotFound
         return session.snapshot(session.turn, session.confirmed_history)
+
+    async def resume_saved_game(self, owner_id: str, chapter_id: str) -> tuple[GameSession, list[TurnRecord]] | None:
+        key = (owner_id, chapter_id)
+        for _ in range(3):
+            saved = self._progress.get(key)
+            if saved is None:
+                return None
+            entry = self._entries[saved.playthrough_id]
+            async with entry.lock:
+                if self._progress.get(key) is not saved:
+                    continue
+                if entry.session.ending is not None:
+                    return None
+                session = deepcopy(entry.session)
+                records = [record for record in session.confirmed_history if record.turn <= saved.turn]
+                snapshot = SessionSnapshot.model_validate(saved.snapshot.model_dump())
+                session.restore_checkpoint(snapshot, records)
+                session.image_stage = entry.saved_image_stage
+                entry.session = session
+                return session, records
+        raise ValueError("진행 저장이 불러오는 동안 변경되었습니다.")
 
     async def save_if_current(self, owner_id: str, snapshot: SessionSnapshot) -> str:
         entry = self._entries[snapshot.session_id]
@@ -84,6 +109,7 @@ class SessionStore:
                 saved_at=datetime.now(UTC).replace(microsecond=0), snapshot=document,
             )
             self._latest[key] = entry.run_order
+            entry.saved_image_stage = entry.session.image_stage
         return "saved"
 
     async def archive_once(self, owner_id: str, snapshot: SessionSnapshot) -> None:

@@ -329,6 +329,18 @@ def test_be11_openapi_matches_merged_baseline():
         assert responses.pop(status)["content"]["application/json"]["schema"]["$ref"].endswith("/Error")
     save_path = public_contract["paths"].pop("/api/game/save")
     assert set(save_path["post"]["responses"]) == {"200", "404", "409", "422", "503"}
+    resume_path = public_contract["paths"].pop("/api/game/chapters/{chapter_id}/savepoint")
+    assert set(resume_path) == {"get"}
+    resume_operation = resume_path["get"]
+    assert resume_operation["operationId"] == "resumeChapter"
+    assert "requestBody" not in resume_operation
+    assert set(resume_operation["responses"]) == {"200", "404", "422", "503"}
+    resume_success = resume_operation["responses"]["200"]["content"]["application/json"]["schema"]
+    assert resume_success["discriminator"]["propertyName"] == "status"
+    assert set(resume_success["discriminator"]["mapping"]) == {"no_save", "loaded"}
+    turn_conflict = public_contract["paths"]["/api/game/turn"]["post"]["responses"]["409"]
+    assert turn_conflict["description"] == "종료됐거나 요청 도중 변경된 회차"
+    turn_conflict["description"] = "이미 종료된 세션"
     schemas = public_contract["schemas"]
     assert schemas["TurnResponse"]["properties"].pop("save")["anyOf"]
     schemas["TurnResponse"]["required"].remove("save")
@@ -345,6 +357,7 @@ def test_be11_openapi_matches_merged_baseline():
         "AutomaticSaveFailed", "AutomaticSaved", "EndingArchiveFailed", "EndingArchived",
         "ManualSaveRequest", "ManualSaveResponse", "ManualSaved", "SaveConflict",
         "SaveFailed", "SaveNotAttempted", "SaveNotFound",
+        "NoSavedGame", "ResumeHistoryEntry", "ResumedSession", "SavedGameLoaded",
     ):
         del schemas[name]
     encoded_contract = json.dumps(public_contract, ensure_ascii=False, sort_keys=True, separators=(",", ":"))

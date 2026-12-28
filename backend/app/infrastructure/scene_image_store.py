@@ -62,12 +62,46 @@ def make_scene_update(changes: dict[str, Any], now: datetime) -> list[dict[str, 
     ]
 
 
+def rewind_scene_images(turn: int, entry_turn: int, now: datetime) -> list[dict[str, Any]]:
+    retained = {"$filter": {
+        "input": {"$objectToArray": {"$ifNull": ["$scene_images.jobs", {}]}},
+        "as": "job",
+        "cond": {"$lte": ["$$job.v.key.entry_turn", turn]},
+    }}
+    ready = {"$filter": {
+        "input": {"$objectToArray": "$scene_images.jobs"},
+        "as": "job",
+        "cond": {"$eq": ["$$job.v.status", "ready"]},
+    }}
+    ready_ids = {"$map": {
+        "input": {"$sortArray": {"input": ready, "sortBy": {"v.key.entry_turn": 1}}},
+        "as": "job",
+        "in": "$$job.v.image_id",
+    }}
+    return [
+        {"$set": {
+            "scene_images.current_entry_turn": entry_turn,
+            "scene_images.jobs": {"$arrayToObject": retained},
+        }},
+        {"$set": {"scene_images.first_ready_image_id": {"$let": {
+            "vars": {"ready": ready_ids},
+            "in": {"$cond": [
+                {"$in": [{"$ifNull": ["$scene_images.first_ready_image_id", None]}, "$$ready"]},
+                "$scene_images.first_ready_image_id",
+                {"$ifNull": [{"$first": "$$ready"}, None]},
+            ]},
+        }}}},
+        update_scene_schedule(now),
+    ]
+
+
 @dataclass(frozen=True)
 class SceneWork:
     owner_id: str
     job: SceneImageJobDocument
     reference_id: str | None
     reserved_requests: int
+    rewind_operation: str | None = None
 
     @property
     def job_path(self) -> str:
@@ -79,7 +113,10 @@ class SceneWork:
             "user_id": self.owner_id,
             "scene_images.first_ready_image_id": self.reference_id,
             f"{self.job_path}.status": self.job.status,
-            **({f"{self.job_path}.claim.token": self.job.claim.token} if self.job.claim else {}),
+            **(
+                {f"{self.job_path}.claim.token": self.job.claim.token} if self.job.claim else
+                {"rewind_operation": self.rewind_operation or {"$exists": False}}
+            ),
         }
 
 
@@ -121,7 +158,7 @@ class SceneImageStore:
     async def next_scene_work(self, now: datetime) -> SceneWork | None:
         row = await self._playthroughs.find_one(
             {_SCHEDULE_FIELD: {"$type": "date", "$lte": now}},
-            {"user_id": 1, "scene_images": 1},
+            {"user_id": 1, "scene_images": 1, "rewind_operation": 1},
             sort=[(_SCHEDULE_FIELD, 1)],
         )
         if row is None:
@@ -134,7 +171,9 @@ class SceneImageStore:
         )
         if job is None:
             return None
-        return SceneWork(row["user_id"], job, status.first_ready_image_id, status.reserved_requests)
+        return SceneWork(
+            row["user_id"], job, status.first_ready_image_id, status.reserved_requests, row.get("rewind_operation"),
+        )
 
     async def claim_scene(
         self, work: SceneWork, claim: SceneImageClaimDocument, limit: int, now: datetime
