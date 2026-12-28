@@ -18,7 +18,7 @@ from test_game_api import CHAPTER, TURN, FakeGMTransport, decision, start, turn
 from test_scene_images_api import COOKIE, PNG, empty_database
 
 
-RESUME = f"/api/game/chapters/{CHAPTER}/resume"
+RESUME = f"/api/game/chapters/{CHAPTER}/savepoint"
 SAVE = "/api/game/save"
 
 
@@ -30,7 +30,7 @@ def save_position(client, position):
 
 
 def resume(client):
-    response = client.post(RESUME)
+    response = client.get(RESUME)
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "private, no-store"
     assert "set-cookie" not in response.headers
@@ -143,7 +143,7 @@ def test_resume_does_not_expose_another_guests_save(monkeypatch):
         owner.cookies.set(COOKIE, token)
         assert_checkpoint(resume(owner), saved)
 
-        unsupported = owner.post("/api/game/chapters/unknown/resume")
+        unsupported = owner.get("/api/game/chapters/unknown/savepoint")
         assert unsupported.status_code == 404
         assert unsupported.json() == {"detail": "chapter_not_found"}
 
@@ -242,7 +242,7 @@ def test_mongo_resume_rejects_inconsistent_checkpoint_without_rewinding(empty_da
         later = turn(client, opening["session_id"])
         key = {"playthrough_id": opening["session_id"]}
         empty_database.progress_saves.update_one(key, {"$set": {"snapshot.turn": later["turn"]}})
-        response = client.post(RESUME)
+        response = client.get(RESUME)
         assert response.status_code == 503
         assert response.json() == {"detail": "resume_unavailable"}
         assert empty_database.playthroughs.find_one(key)["state"]["turn"] == later["turn"]
@@ -299,7 +299,7 @@ def test_mongo_lost_rewind_acknowledgment_is_safe_to_retry(empty_database, monke
             return result
 
         monkeypatch.setattr(AsyncCollection, "update_one", lose_ack)
-        assert client.post(RESUME).status_code == 503
+        assert client.get(RESUME).status_code == 503
         assert lost
         assert_checkpoint(resume(client), opening)
         assert turn(client, session_id, "복구 뒤 선택")["turn"] == 2

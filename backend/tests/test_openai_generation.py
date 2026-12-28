@@ -329,9 +329,9 @@ def test_be11_openapi_matches_merged_baseline():
         assert responses.pop(status)["content"]["application/json"]["schema"]["$ref"].endswith("/Error")
     save_path = public_contract["paths"].pop("/api/game/save")
     assert set(save_path["post"]["responses"]) == {"200", "404", "409", "422", "503"}
-    resume_path = public_contract["paths"].pop("/api/game/chapters/{chapter_id}/resume")
-    assert set(resume_path) == {"post"}
-    resume_operation = resume_path["post"]
+    resume_path = public_contract["paths"].pop("/api/game/chapters/{chapter_id}/savepoint")
+    assert set(resume_path) == {"get"}
+    resume_operation = resume_path["get"]
     assert resume_operation["operationId"] == "resumeChapter"
     assert "requestBody" not in resume_operation
     assert set(resume_operation["responses"]) == {"200", "404", "422", "503"}

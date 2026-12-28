@@ -119,8 +119,8 @@ def _loaded_game(
     )
 
 
-@router.post(
-    "/chapters/{chapter_id}/resume",
+@router.get(
+    "/chapters/{chapter_id}/savepoint",
     response_model=ResumeGameResponse,
     responses={404: {"model": Error}, 503: {"model": Error}},
     operation_id="resumeChapter",
