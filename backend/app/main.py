@@ -14,7 +14,7 @@ from .application.chapter_image_style import (
 )
 from .application.game_save import SaveResultCode, after_turn_confirmed, save_confirmed_turn
 from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
-from .application.historical_sources import source_stage
+from .application.historical_sources import HistoricalSourceWindow, source_stage
 from .application.opening import get_opening
 from .application.scene_image_service import SceneImageService
 from .config import OpenAISettings, MongoSettings, SceneImageSettings
@@ -49,7 +49,7 @@ from .schemas.game_save import (
     SaveNotAttempted, SaveNotFound, TurnSaveOutcome,
 )
 from .schemas.requests import StartRequest, TurnRequest
-from .schemas.responses import TurnResponse, Error, StartResponse
+from .schemas.responses import TurnResponse, Error, SourceProgress, StartResponse
 from .schemas.scene_images import SceneImageFallback, SceneImageStatus
 
 
@@ -69,6 +69,14 @@ _TURN_SAVE_RESPONSES: dict[SaveResultCode, TurnSaveOutcome] = {
 
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+def _source_progress(window: HistoricalSourceWindow) -> SourceProgress | None:
+    if window.focus is None or window.total <= 0:
+        return None
+    return SourceProgress(
+        sequence=window.focus.sequence, total=window.total, title=window.focus.title,
+    )
 
 
 async def _committed_image_status(
@@ -214,7 +222,11 @@ def create_app(
         if service is not None and owner_id is not None:
             key = SceneImageKeyDocument(session_id=session.session_id, entry_turn=1)
             scene_image = await _committed_image_status(service, owner_id, key) or scene_image
+        opening_window = await turn_sources(
+            request.app.state.historical_sources, chapter, session.turn, max_turn=session.max_turn,
+        )
         return session.opening_response().model_copy(update={
+            "source_progress": _source_progress(opening_window),
             "scene_entry_turn": 1, "scene_image": scene_image,
         })
 
@@ -318,13 +330,15 @@ def create_app(
         if save_response.status == "failed":
             _LOGGER.warning("확정 턴 저장 실패 (%s, %s, %s)", session.turn, save_response.operation, save_response.stage)
         result = TurnResponse(**result_response.model_dump(), save=save_response)
+        source_progress = _source_progress(source_window)
         scene_image: SceneImageStatus = SceneImageFallback(entry_turn=entry, reason="unavailable")
         if service is not None:
             if owner_id is None:
-                return result
+                return result.model_copy(update={"source_progress": source_progress})
             key = SceneImageKeyDocument(session_id=body.session_id, entry_turn=entry)
             scene_image = await _committed_image_status(service, owner_id, key) or scene_image
         return result.model_copy(update={
+            "source_progress": source_progress,
             "scene_entry_turn": entry, "scene_image": scene_image,
             "ending_scene_entry_turn": entry if result_response.ending is not None else None,
         })
