@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, use
 import { motion, useAnimationControls } from 'framer-motion';
 import { SceneImageCard } from './SceneImageCard';
 import { PersonaSetup } from './Protagonist';
-import { GameApiError, saveGame, startGame, submitTurn, type PlayerStatusReport, type StartResponse, type TurnResponse } from './api/gameApi';
+import { GameApiError, loadSavepoint, saveGame, startGame, submitTurn, type PlayerStatusReport, type ResumedSession, type ResumeHistoryEntry, type StartResponse, type TurnResponse } from './api/gameApi';
 import { GameHeader, ReportIcon, useGameTextSize } from './EndingArchive.tsx';
 
 function InfluenceIcon() {
@@ -544,9 +544,9 @@ function updateConversation(state: Conversation, event: ConversationEvent): Conv
 }
 
 type BackendGame = {
-  session: StartResponse | TurnResponse | null;
+  session: StartResponse | TurnResponse | ResumedSession | null;
   log: ChatEntry[];
-  phase: 'setup' | 'starting' | 'ready' | 'submitting';
+  phase: 'loading' | 'load-error' | 'setup' | 'starting' | 'ready' | 'submitting';
   failure: { message: string; action: string | null } | null;
 };
 
@@ -556,12 +556,51 @@ function gameErrorMessage(error: unknown) {
   return error instanceof GameApiError ? error.message : '게임 서버의 응답을 읽을 수 없습니다.';
 }
 
+function restoreHistory(history: ResumeHistoryEntry[], setting: string): ChatEntry[] {
+  return history.flatMap((entry, index): ChatEntry[] => {
+    if (index === 0) return [{ kind: 'opening', setting, text: entry.narrative }];
+    const entries: ChatEntry[] = [];
+    if (entry.player_input !== null) entries.push({ kind: 'player', text: entry.player_input });
+    entries.push({ kind: 'narrative', text: entry.narrative });
+    if (entry.trust_delta) {
+      const change = entry.trust_delta > 0 ? '상승했습니다.' : '하락했습니다.';
+      entries.push({ kind: 'history', text: `신뢰도가 ${Math.abs(entry.trust_delta)} ${change}` });
+    }
+    return entries;
+  });
+}
+
 function useBackendGame(chapterId: string | undefined, setting: string | undefined) {
-  const [game, setGame] = useState(startingGame);
+  const [game, setGame] = useState<BackendGame>(() => chapterId ? { ...startingGame, phase: 'loading' } : startingGame);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
   const [savedPosition, setSavedPosition] = useState<{ sessionId: string; turn: number } | null>(null);
   const request = useRef<AbortController | null>(null);
+
+  const load = useCallback(async () => {
+    if (!chapterId || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setGame({ ...startingGame, phase: 'loading' });
+    try {
+      const result = await loadSavepoint(chapterId, controller.signal);
+      if (request.current !== controller) return;
+      if (result.status === 'no_save') {
+        setGame(startingGame);
+        return;
+      }
+      setSavedPosition({ sessionId: result.session.session_id, turn: result.saved_turn });
+      setGame({ session: result.session, log: restoreHistory(result.history, setting ?? ''), phase: 'ready', failure: null });
+    } catch (error) {
+      if (request.current !== controller) return;
+      const message = error instanceof GameApiError && error.message === 'resume_unavailable'
+        ? '잠시 후 다시 시도해 주세요.'
+        : gameErrorMessage(error);
+      setGame({ ...startingGame, phase: 'load-error', failure: { message, action: null } });
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
+  }, [chapterId, setting]);
 
   const start = useCallback(async (personaInput: string | null) => {
     if (!chapterId || request.current) return;
@@ -590,11 +629,12 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
   }, [chapterId, setting]);
 
   useEffect(() => {
+    void load();
     return () => {
       request.current?.abort();
       request.current = null;
     };
-  }, []);
+  }, [load]);
 
   const { session } = game;
   const ending = session && 'ending' in session ? session.ending : null;
@@ -682,7 +722,7 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
   }
 
   return {
-    ...game, ending, canSubmit, canSave, alreadySaved, saving, saveNotice, save, start, play,
+    ...game, ending, canSubmit, canSave, alreadySaved, saving, saveNotice, save, start, play, load,
     reset: () => {
       request.current?.abort();
       request.current = null;
@@ -909,6 +949,19 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
 
   if (!scenario) return null;
   if (usesBackend && !game.session) {
+    if (game.phase === 'loading') {
+      return <main className="chapter-chat"><p className="chat-game-status" role="status">저장된 게임을 불러오는 중입니다.</p></main>;
+    }
+    if (game.phase === 'load-error') {
+      return (
+        <main className="chapter-chat">
+          <div className="chat-game-error">
+            <p role="alert">저장된 게임을 불러오지 못했습니다. {game.failure?.message}</p>
+            <button className="chat-game-button" type="button" onClick={() => void game.load()}>다시 시도</button>
+          </div>
+        </main>
+      );
+    }
     return <PersonaSetup pending={game.phase === 'starting'} error={game.failure?.message} onStart={game.start} />;
   }
 
