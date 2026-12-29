@@ -45,6 +45,10 @@ const retry = (page: Page) => page.getByRole('button', { name: '다시 시도', 
 
 test.use({ reducedMotion: 'reduce' });
 
+test.beforeEach(async ({ page }) => {
+  await page.route(`**/api/game/chapters/${chapterId}/savepoint`, route => route.fulfill({ json: { status: 'no_save' } }));
+});
+
 test('세션을 시작해 선택지와 자유 입력으로 진행하고 엔딩에서 다시 시작한다', async ({ page }) => {
   const restart = { ...opening, session_id: 'second-session', narrative: '광장의 새로운 하루가 시작됩니다.' };
   const ending = {
@@ -402,3 +406,126 @@ for (const width of [390, 1280]) {
     }
   });
 }
+
+test('저장 조회를 기다린 뒤 저장이 없으면 인물 설정을 연다', async ({ page }) => {
+  let releaseLoad = () => {};
+  const pending = new Promise<void>(resolve => { releaseLoad = resolve; });
+  let starts = 0;
+  await page.route(`**/api/game/chapters/${chapterId}/savepoint`, async route => {
+    expect(route.request().method()).toBe('GET');
+    await pending;
+    await route.fulfill({ json: { status: 'no_save' } });
+  });
+  await page.route('**/api/game/start', route => {
+    starts++;
+    return route.fulfill({ json: opening });
+  });
+
+  try {
+    await page.goto(chapterPath);
+    await expect(page.getByRole('status')).toContainText('저장된 게임을 불러오는 중');
+    await expect(page.locator('.persona-sheet')).toHaveCount(0);
+    expect(starts).toBe(0);
+  } finally {
+    releaseLoad();
+  }
+  await expect(page.locator('.persona-sheet')).toBeVisible();
+  expect(starts).toBe(0);
+  await confirmPersona(page);
+  await expect(page.getByText(opening.narrative, { exact: true })).toBeVisible();
+  expect(starts).toBe(1);
+});
+
+test('저장 조회 오류를 알리고 재시도한 뒤 저장이 없으면 인물 설정을 연다', async ({ page }) => {
+  let reads = 0;
+  let starts = 0;
+  await page.route(`**/api/game/chapters/${chapterId}/savepoint`, route => {
+    reads++;
+    return reads === 1
+      ? route.fulfill({ status: 503, json: { detail: 'resume_unavailable' } })
+      : route.fulfill({ json: { status: 'no_save' } });
+  });
+  await page.route('**/api/game/start', route => {
+    starts++;
+    return route.fulfill({ json: opening });
+  });
+
+  await page.goto(chapterPath);
+  await expect(page.getByRole('alert')).toContainText('저장된 게임을 불러오지 못했습니다');
+  await expect(page.getByRole('alert')).toContainText('잠시 후 다시 시도해 주세요.');
+  await expect(page.locator('.persona-sheet')).toHaveCount(0);
+  expect(starts).toBe(0);
+  await retry(page).click();
+  await expect(page.locator('.persona-sheet')).toBeVisible();
+  expect(reads).toBe(2);
+  expect(starts).toBe(0);
+});
+
+test('저장된 이력과 장면을 복원하고 진행한 뒤 새 게임을 명시적으로 시작한다', async ({ page }) => {
+  const imagePath = '/api/game/sessions/first-session/scene-images/2/content';
+  const saved = {
+    status: 'loaded', saved_turn: 2,
+    session: {
+      ...opening,
+      turn: nextTurn.turn,
+      narrative: nextTurn.narrative,
+      current_trust: nextTurn.current_trust,
+      stats: nextTurn.stats,
+      report: nextTurn.report,
+      scene_id: nextTurn.scene_id,
+      asset_key: nextTurn.asset_key,
+      choices: nextTurn.choices,
+      max_turn: 42,
+      scene_entry_turn: 2,
+      scene_image: { status: 'ready', entry_turn: 2, image_url: imagePath },
+    },
+    history: [
+      { turn: 1, narrative: opening.narrative, choices: opening.choices, player_input: null, trust_delta: null },
+      { turn: 2, narrative: nextTurn.narrative, choices: nextTurn.choices, player_input: opening.choices[0], trust_delta: 8 },
+    ],
+  };
+  let reads = 0;
+  let starts = 0;
+  const turns: unknown[] = [];
+  await page.route(`**/api/game/chapters/${chapterId}/savepoint`, route => {
+    reads++;
+    return route.fulfill({ json: saved });
+  });
+  await page.route(`**${imagePath}`, route => route.fulfill({
+    contentType: 'image/png',
+    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64'),
+  }));
+  await page.route('**/api/game/start', route => {
+    starts++;
+    return route.fulfill({ json: { ...opening, session_id: 'new-session', narrative: '새 회차가 시작됩니다.' } });
+  });
+  await page.route('**/api/game/turn', route => {
+    turns.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ...nextTurn, turn: 3, narrative: '협상이 마무리됩니다.', choices: [], trust_delta: 0, ending: '협상_성공' } });
+  });
+
+  await page.goto(chapterPath);
+  const log = page.getByRole('log');
+  await expect(log.getByText(opening.narrative, { exact: true })).toBeVisible();
+  await expect(log.getByText(opening.choices[0], { exact: true })).toBeVisible();
+  await expect(log.getByText(nextTurn.narrative, { exact: true })).toBeVisible();
+  await expect(log.getByText('신뢰도가 8 상승했습니다.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: '턴 진행도' })).toHaveAttribute('value', '2');
+  await expect(page.getByRole('progressbar', { name: '턴 진행도' })).toHaveAttribute('max', '42');
+  await expect(page.getByRole('img', { name: '장면 이미지' })).toHaveAttribute('src', imagePath);
+  await expect(page.getByRole('img', { name: '장면 이미지' })).toHaveJSProperty('naturalWidth', 1);
+  await expect(page.getByRole('button', { name: '저장됨' })).toBeDisabled();
+  await expect(trust(page)).toHaveAttribute('aria-valuenow', '58');
+  expect(starts).toBe(0);
+  await page.getByRole('button', { name: nextTurn.choices[0], exact: true }).click();
+  await expect(page.getByRole('region', { name: '엔딩' })).toBeVisible();
+  expect(turns).toEqual([{ session_id: 'first-session', player_input: nextTurn.choices[0] }]);
+  await page.getByRole('button', { name: '처음부터 다시 시작' }).click();
+  await expect(page.locator('.persona-sheet')).toBeVisible();
+  expect(reads).toBe(1);
+  expect(starts).toBe(0);
+  await confirmPersona(page);
+  await expect(page.getByText('새 회차가 시작됩니다.', { exact: true })).toBeVisible();
+  expect(starts).toBe(1);
+  expect(reads).toBe(1);
+});
