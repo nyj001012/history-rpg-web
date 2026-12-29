@@ -44,6 +44,10 @@ async function expectEnding(page: Page) {
 
 test.use({ reducedMotion: 'reduce' });
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/game/chapters/ch1_revolution/savepoint', route => route.fulfill({ json: { status: 'no_save' } }));
+});
+
 test('FE-94-01 확정 턴만 저장하고 대기 중 제출 및 이전 회차 응답을 차단한다', async ({ page }) => {
   const heldTurn = holdResponse();
   const heldSave = holdResponse();

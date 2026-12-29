@@ -30,6 +30,7 @@ const initial = {
 };
 
 async function startGame(page: Page, extra: Record<string, unknown> = {}) {
+  await page.route(`**/api/game/chapters/${chapterId}/savepoint`, route => route.fulfill({ json: { status: 'no_save' } }));
   await page.route('**/api/game/start', (route) => route.fulfill({ json: { ...initial, ...extra } }));
   await page.goto(chapterPath);
   await confirmPersona(page);
@@ -47,6 +48,7 @@ for (const { status, detail } of [
   { status: 503, detail: '챕터 설정을 일시적으로 조회할 수 없습니다.' },
 ]) {
   test(`FE-92-01 시작 오류 ${status}의 상세 메시지를 표시한다`, async ({ page }) => {
+    await page.route(`**/api/game/chapters/${chapterId}/savepoint`, route => route.fulfill({ json: { status: 'no_save' } }));
     await page.route('**/api/game/start', (route) => route.fulfill({ status, json: { detail } }));
 
     await page.goto(chapterPath);

@@ -21,6 +21,7 @@ const fallbackCard = (page: Page) => page.getByRole('region', { name: '장면 �
 test.use({ reducedMotion: 'reduce' });
 
 async function mockGame(page: Page) {
+  await page.route(`**/api/game/chapters/${chapterId}/savepoint`, route => route.fulfill({ json: { status: 'no_save' } }));
   await page.route('**/api/game/start', (route) => route.fulfill({
     json: {
       session_id: sessionId,

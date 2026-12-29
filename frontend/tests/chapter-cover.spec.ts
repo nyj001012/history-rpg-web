@@ -59,6 +59,7 @@ test('커버 요청이 404이면 카드와 확인 모달에서 CSS 일러스트�
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   test(`챕터 확정 후 인물 설정으로 전환한다 (${reducedMotion})`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion });
+    await page.route('**/api/game/chapters/ch1_revolution/savepoint', route => route.fulfill({ json: { status: 'no_save' } }));
     await page.goto('/');
     const chapter = page.getByRole('link', { name: '프랑스 대혁명 상세 보기' });
     await chapter.click();

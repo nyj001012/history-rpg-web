@@ -31,6 +31,11 @@ async function openChapter(page: Page) {
   await confirmPersona(page);
 }
 
+async function openMockedChapter(page: Page) {
+  await page.route('**/api/game/chapters/ch1_revolution/savepoint', route => route.fulfill({ json: { status: 'no_save' } }));
+  await openChapter(page);
+}
+
 test.use({ reducedMotion: 'reduce' });
 
 test('턴 HUD는 대기와 실패 동안 마지막 확정 턴을 유지하고 42턴 엔딩을 표시한다', async ({ page }) => {
@@ -53,7 +58,7 @@ test('턴 HUD는 대기와 실패 동안 마지막 확정 턴을 유지하고 42
       ending: resultTurn === 42 ? 'turn_limit_reached' : null,
     } });
   });
-  await openChapter(page);
+  await openMockedChapter(page);
   const progress = page.getByRole('progressbar', { name: '턴 진행도' });
   const choice = page.getByRole('button', { name: start.choices[0], exact: true });
   await expect(progress).toHaveAttribute('value', '1');
@@ -85,7 +90,7 @@ test('모바일 HUD는 이전 회차 한도와 조기 엔딩의 실제 확정 �
   await page.route('**/api/game/turn', route => route.fulfill({ json: {
     ...turn, max_turn: 20, choices: [], ending: '협상을 마쳤다.',
   } }));
-  await openChapter(page);
+  await openMockedChapter(page);
   await expect(page.getByText('1 / 20턴', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: start.choices[0], exact: true }).click();
   await expect(page.getByText('2 / 20턴', { exact: true })).toBeVisible();
@@ -95,7 +100,7 @@ test('모바일 HUD는 이전 회차 한도와 조기 엔딩의 실제 확정 �
 
 test('한도 필드가 없는 서버 응답에는 현재 턴만 표시한다', async ({ page }) => {
   await page.route('**/api/game/start', route => route.fulfill({ json: { ...start, max_turn: undefined } }));
-  await openChapter(page);
+  await openMockedChapter(page);
   await expect(page.getByText('1턴', { exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: '턴 진행도' })).toHaveCount(0);
 });

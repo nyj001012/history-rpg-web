@@ -16,6 +16,7 @@ test('페르소나 입력 후 이미지 대기 중 엔딩에 도달하고 기록
   };
   let ended = false;
   let imageReady = false;
+  await page.route('**/api/game/chapters/ch1_revolution/savepoint', route => route.fulfill({ json: { status: 'no_save' } }));
   await page.route('**/api/game/start', route => route.fulfill({ json: base }));
   await page.route('**/api/game/turn', route => {
     ended = true;
