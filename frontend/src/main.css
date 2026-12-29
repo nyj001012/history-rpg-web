@@ -819,6 +819,57 @@
   background: #ded2ba;
 }
 
+.chat-save-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 3px;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--archive-ink);
+  background: transparent;
+  border: 1.5px dashed #8a816e;
+  transition: transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.chat-save-button:hover:not(:disabled) {
+  background: #ded2ba;
+  border-color: var(--archive-ink);
+}
+
+.chat-save-button[data-save-state="saving"] {
+  color: #7c564a;
+  background: rgba(155, 47, 37, 0.05);
+  border-color: rgba(155, 47, 37, 0.45);
+  opacity: 0.8;
+}
+
+.chat-save-button[data-save-state="saved"] {
+  color: var(--archive-red);
+  background: rgba(155, 47, 37, 0.07);
+  border: 2px solid var(--archive-red);
+  box-shadow: inset 0 0 0 1px rgba(155, 47, 37, 0.25);
+}
+
+.chat-save-button[data-save-state="saved"]::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 1px solid rgba(155, 47, 37, 0.35);
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.chat-save-button:disabled {
+  cursor: default;
+}
+
 .chat-turn-progress {
   display: flex;
   align-items: center;

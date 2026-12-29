@@ -992,12 +992,26 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
                   <progress aria-label="턴 진행도" value={game.session.turn} max={game.session.max_turn} />
                 </>
               ) : <span>{game.session.turn}턴</span>}
+              <button
+                type="button"
+                className="chat-save-button"
+                data-save-state={game.saving ? 'saving' : game.alreadySaved ? 'saved' : 'ready'}
+                disabled={!game.canSave}
+                onClick={() => void game.save()}
+              >
+                {game.alreadySaved ? (
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path d="M3 8.5l3.2 3.2L13 4.8" />
+                  </svg>
+                ) : !game.saving ? (
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                    <rect x="3" y="2" width="10" height="12" rx="1" />
+                    <path d="M5.5 6h5M5.5 9h3.5" />
+                  </svg>
+                ) : null}
+                <span>{game.saving ? '저장 중...' : game.alreadySaved ? '저장됨' : '저장'}</span>
+              </button>
             </div>
-          )}
-          {game.session && (
-            <button type="button" className="chat-game-button" disabled={!game.canSave} onClick={() => void game.save()}>
-              {game.alreadySaved ? '저장됨' : '저장'}
-            </button>
           )}
           {game.session && (
             <button
