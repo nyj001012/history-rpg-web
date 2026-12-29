@@ -824,6 +824,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  margin-left: auto;
+  flex-shrink: 0;
   padding: 4px 10px;
   border-radius: 3px;
   font-family: var(--font-ui);
