@@ -855,7 +855,6 @@
   background: rgba(155, 47, 37, 0.07);
   border: 2px solid var(--archive-red);
   box-shadow: inset 0 0 0 1px rgba(155, 47, 37, 0.25);
-  transform: rotate(-2.5deg);
 }
 
 .chat-save-button[data-save-state="saved"]::after {
