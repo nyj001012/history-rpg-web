@@ -127,9 +127,10 @@ def test_b10_turn_sources(mode, sources, monkeypatch, caplog):
 
     opening = asyncio.run(run())
     if mode != "offline":
-        store.find_for_turn.assert_awaited_once_with(
-            CHAPTER, opening["turn"] + 1, opening["max_turn"]
-        )
+        assert [call.args for call in store.find_for_turn.await_args_list] == [
+            (CHAPTER, 1, opening["max_turn"]),
+            (CHAPTER, opening["turn"] + 1, opening["max_turn"]),
+        ]
     if mode == "error":
         assert any(r.name == "app.infrastructure.historical_source_store" and r.levelno == logging.WARNING for r in caplog.records)
     assert capture.await_args.args[0].historical_sources == expected
