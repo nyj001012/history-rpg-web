@@ -325,6 +325,10 @@ test.describe('상태 보고서', () => {
         await expect(page.getByRole('complementary', { name: /광기판독기/ })).toHaveCount(0);
         await toggle.tap();
         await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await expect.poll(() => panel.getByRole('heading').first().evaluate((heading) => {
+          const { x, y, width, height } = heading.getBoundingClientRect();
+          return heading.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+        })).toBe(true);
       }
       await expect(panel).toBeVisible();
       await expect(panel.locator('.chat-portrait')).toBeVisible();
@@ -466,12 +470,13 @@ test('저장 조회 오류를 알리고 재시도한 뒤 저장이 없으면 인
 
 test('저장된 이력과 장면을 복원하고 진행한 뒤 새 게임을 명시적으로 시작한다', async ({ page }) => {
   const imagePath = '/api/game/sessions/first-session/scene-images/2/content';
+  const savedNarrative = '같은 장소에서 협상이 이어집니다.';
   const saved = {
-    status: 'loaded', saved_turn: 2,
+    status: 'loaded', saved_turn: 3,
     session: {
       ...opening,
-      turn: nextTurn.turn,
-      narrative: nextTurn.narrative,
+      turn: 3,
+      narrative: savedNarrative,
       current_trust: nextTurn.current_trust,
       source_progress: nextTurn.source_progress,
       stats: nextTurn.stats,
@@ -486,6 +491,7 @@ test('저장된 이력과 장면을 복원하고 진행한 뒤 새 게임을 명
     history: [
       { turn: 1, narrative: opening.narrative, choices: opening.choices, player_input: null, trust_delta: null },
       { turn: 2, narrative: nextTurn.narrative, choices: nextTurn.choices, player_input: opening.choices[0], trust_delta: 8 },
+      { turn: 3, narrative: savedNarrative, choices: nextTurn.choices, player_input: '협상에 참여한다', trust_delta: 0 },
     ],
   };
   let reads = 0;
@@ -505,7 +511,7 @@ test('저장된 이력과 장면을 복원하고 진행한 뒤 새 게임을 명
   });
   await page.route('**/api/game/turn', route => {
     turns.push(route.request().postDataJSON());
-    return route.fulfill({ json: { ...nextTurn, turn: 3, narrative: '협상이 마무리됩니다.', choices: [], trust_delta: 0, ending: '협상_성공' } });
+    return route.fulfill({ json: { ...nextTurn, turn: 4, narrative: '협상이 마무리됩니다.', choices: [], trust_delta: 0, ending: '협상_성공' } });
   });
 
   await page.goto(chapterPath);
@@ -514,13 +520,17 @@ test('저장된 이력과 장면을 복원하고 진행한 뒤 새 게임을 명
   await expect(log.getByText(opening.choices[0], { exact: true })).toBeVisible();
   await expect(log.getByText(nextTurn.narrative, { exact: true })).toBeVisible();
   await expect(log.getByText('신뢰도가 8 상승했습니다.', { exact: true })).toBeVisible();
+  await expect(log.getByText(savedNarrative, { exact: true })).toBeVisible();
   const savedTimeline = timeline(page);
   await expect(savedTimeline.getByText(saved.session.source_progress.title, { exact: true })).toBeVisible();
   const nodes = savedTimeline.locator('[data-source-state]');
   await expect(nodes).toHaveCount(saved.session.source_progress.total);
   await expect(nodes.nth(saved.session.source_progress.sequence - 1)).toHaveAttribute('aria-current', 'step');
-  await expect(page.getByRole('img', { name: '장면 이미지' })).toHaveAttribute('src', imagePath);
-  await expect(page.getByRole('img', { name: '장면 이미지' })).toHaveJSProperty('naturalWidth', 1);
+  const sceneImage = log.getByRole('img', { name: '장면 이미지' });
+  await expect(sceneImage).toHaveCount(1);
+  await expect(sceneImage).toHaveAttribute('src', imagePath);
+  await expect(sceneImage).toHaveJSProperty('naturalWidth', 1);
+  await expect(log.locator(`:scope > :has(img[src="${imagePath}"]) + *`)).toHaveText(nextTurn.narrative);
   await expect(savedTimeline.getByRole('button', { name: '저장됨' })).toBeDisabled();
   await expect(trust(page)).toHaveAttribute('aria-valuenow', '58');
   expect(starts).toBe(0);

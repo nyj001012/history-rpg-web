@@ -22,6 +22,8 @@ const ready = (id: string, entry_turn: number) => ({ status: 'ready', entry_turn
 const loaded = (page: Page, id: string, turn: number) => page.locator(`img[src="${imagePath(id, turn)}"]`);
 const fallbackCard = (page: Page) => page.getByRole('region', { name: '장면 이미지 대체 카드' });
 const generationStatus = (page: Page) => page.getByRole('status').filter({ hasText: /생성/ });
+const preparationStatus = (page: Page) => page.locator('.chat-game-status').filter({ hasText: '장면과 이야기를 준비하고 있습니다.' });
+const actionInput = (page: Page) => page.getByRole('textbox', { name: '당신의 행동' });
 
 const initial = {
   session_id: sessionId, chapter_id: chapterId, turn: 1, scene_id: 1, asset_key: 'ch1_revolution_scene_01',
@@ -39,6 +41,25 @@ async function startGame(page: Page, extra: Record<string, unknown> = {}) {
 async function serveImage(page: Page, id: string, turn: number) {
   await page.route(`**${imagePath(id, turn)}`, (route) => route.fulfill({ contentType: 'image/png', body: pixelPng }));
 }
+
+async function expectSceneWaiting(page: Page, narrative: string, choice: string) {
+  await expect(preparationStatus(page)).toBeVisible();
+  await expect(page.getByRole('log').getByRole('status')).toHaveCount(0);
+  await expect(page.getByText(narrative, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: choice, exact: true })).toHaveCount(0);
+  await expect(actionInput(page)).toBeDisabled();
+}
+
+async function expectSceneRevealed(page: Page, bubble: string, narrative: string, choice: string) {
+  const followingMessage = page.getByRole('log').locator(`:scope > ${bubble} + *`).filter({ hasText: narrative });
+  await expect(followingMessage).toBeVisible();
+  await expect(page.getByRole('button', { name: choice, exact: true })).toBeEnabled();
+  await expect(actionInput(page)).toBeEditable();
+  await expect(preparationStatus(page)).toHaveCount(0);
+}
+
+const imageBubble = (turn: number) => `:has(img[src="${imagePath(sessionId, turn)}"])`;
+const fallbackBubble = ':has([aria-label="장면 이미지 대체 카드"])';
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -58,7 +79,7 @@ for (const { status, detail } of [
   });
 }
 
-test('FE-92-01 추가 챕터나 화풍 조회 없이 대기 중인 첫 장면 이미지를 표시한다', async ({ page }) => {
+test('FE-126 첫 장면 준비가 끝나면 이미지와 서사 및 선택지를 함께 표시한다', async ({ page }) => {
   await page.clock.install();
   const unexpectedRequests: string[] = [];
   await page.route('**/*', (route) => {
@@ -77,81 +98,55 @@ test('FE-92-01 추가 챕터나 화풍 조회 없이 대기 중인 첫 장면 �
   await serveImage(page, sessionId, 1);
   await startGame(page, { scene_entry_turn: 1, scene_image: pending(1) });
 
-  await expect(generationStatus(page)).toBeVisible();
+  await expectSceneWaiting(page, openingNarrative, openingChoice);
   await page.clock.runFor(2_500);
-  const sceneImage = loaded(page, sessionId, 1);
-  await expect(sceneImage).toBeVisible();
-  await expect(sceneImage).toHaveJSProperty('naturalWidth', 1);
-  await expect(generationStatus(page)).toHaveCount(0);
+  await expectSceneRevealed(page, imageBubble(1), openingNarrative, openingChoice);
+  await expect(loaded(page, sessionId, 1)).toHaveJSProperty('naturalWidth', 1);
+  await expect(page.locator('.chat-header').getByRole('img', { name: '장면 이미지' })).toHaveCount(0);
   expect(unexpectedRequests).toEqual([]);
 });
 
-for (const lateResult of ['ready', 'error']) {
-  test(`FE-01 대기 중 행동하고 이전 장면의 늦은 ${lateResult} 응답을 무시한다`, async ({ page }) => {
-    await page.clock.install({ time: new Date('2026-12-15T12:00:00Z') });
-    await page.clock.pauseAt(new Date('2026-12-15T12:01:00Z'));
-    let releasePrevious = () => {};
-    const previousResponse = new Promise<void>((resolve) => { releasePrevious = resolve; });
-    let previousReads = 0;
-    let currentReads = 0;
-    await page.route(`**${statusPath(sessionId, 1)}`, async (route) => {
-      previousReads += 1;
-      await previousResponse;
-      // 장면이 전환되며 브라우저가 요청을 취소할 수도 있다.
-      await (lateResult === 'error'
-        ? route.fulfill({ status: 503 })
-        : route.fulfill({ json: { session_id: sessionId, scene_image: ready(sessionId, 1) } })
-      ).catch(() => {});
-    });
-    await page.route(`**${statusPath(sessionId, 2)}`, (route) => {
-      currentReads += 1;
-      const wrongSession = currentReads === 1;
-      return route.fulfill({
-        json: { session_id: wrongSession ? 'another-session' : sessionId, scene_image: ready(sessionId, 2) },
-      });
-    });
-    await page.route('**/api/game/turn', (route) => route.fulfill({
+test('FE-126 모바일에서 새 장면은 일치하는 결과를 기다리고 이전 장면을 대화에 남긴다', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  let reads = 0;
+  await page.route(`**${statusPath(sessionId, 2)}`, (route) => {
+    reads += 1;
+    return route.fulfill({
       json: {
-        ...initial, turn: 2, scene_id: 2, narrative: nextNarrative, choices: [nextChoice],
-        asset_key: 'ch1_revolution_scene_02', tendency: 'moderate', trust_delta: 0, ending: null,
-        scene_entry_turn: 2, scene_image: pending(2),
+        session_id: reads === 1 ? 'another-session' : sessionId,
+        scene_image: reads === 2 ? pending(2) : ready(sessionId, 2),
       },
-    }));
-    await serveImage(page, sessionId, 1);
-    await serveImage(page, sessionId, 2);
-
-    try {
-      await startGame(page, { scene_entry_turn: 1, scene_image: pending(1) });
-      await expect(page.getByText(openingNarrative, { exact: true })).toBeVisible();
-      await expect(generationStatus(page)).toBeVisible();
-      await expect(page.getByRole('textbox', { name: '당신의 행동' })).toBeEditable();
-
-      await page.clock.runFor(2_500);
-      await expect.poll(() => previousReads).toBe(1);
-      await page.clock.runFor(2_500);
-      expect(previousReads).toBe(1);
-
-      await page.getByRole('button', { name: openingChoice, exact: true }).click();
-      await expect(page.getByText(nextNarrative, { exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: nextChoice, exact: true })).toBeEnabled();
-      await page.clock.runFor(2_500);
-      await expect.poll(() => currentReads).toBe(1);
-      await expect(generationStatus(page)).toBeVisible();
-      await expect(loaded(page, sessionId, 2)).toHaveCount(0);
-
-      await page.clock.runFor(2_500);
-      await expect(loaded(page, sessionId, 2)).toHaveJSProperty('naturalWidth', 1);
-      releasePrevious();
-      await page.clock.runFor(4_500);
-      await expect(loaded(page, sessionId, 2)).toBeVisible();
-      await expect(loaded(page, sessionId, 1)).toHaveCount(0);
-      expect(previousReads).toBe(1);
-      expect(currentReads).toBe(2);
-    } finally {
-      releasePrevious();
-    }
+    });
   });
-}
+  await page.route('**/api/game/turn', (route) => route.fulfill({
+    json: {
+      ...initial, turn: 2, scene_id: 2, narrative: nextNarrative, choices: [nextChoice],
+      asset_key: 'ch1_revolution_scene_02', tendency: 'moderate', trust_delta: 0, ending: null,
+      scene_entry_turn: 2, scene_image: pending(2),
+    },
+  }));
+  await serveImage(page, sessionId, 1);
+  await serveImage(page, sessionId, 2);
+  await startGame(page, { scene_entry_turn: 1, scene_image: ready(sessionId, 1) });
+  await expectSceneRevealed(page, imageBubble(1), openingNarrative, openingChoice);
+
+  await page.getByRole('button', { name: openingChoice, exact: true }).click();
+  await expectSceneWaiting(page, nextNarrative, nextChoice);
+  await expect(page.getByRole('log').getByText(openingChoice, { exact: true })).toBeVisible();
+  await expect(loaded(page, sessionId, 1)).toBeVisible();
+
+  for (const expectedReads of [1, 2]) {
+    await page.clock.runFor(2_500);
+    await expect.poll(() => reads).toBe(expectedReads);
+    await expectSceneWaiting(page, nextNarrative, nextChoice);
+    await expect(loaded(page, sessionId, 2)).toHaveCount(0);
+  }
+  await page.clock.runFor(2_500);
+  await expectSceneRevealed(page, imageBubble(2), nextNarrative, nextChoice);
+  await expect(loaded(page, sessionId, 2)).toHaveJSProperty('naturalWidth', 1);
+  await expect(page.getByRole('log').getByRole('img', { name: '장면 이미지' })).toHaveCount(2);
+});
 
 for (const reason of ['legacy', 'limit_reached', 'generation_failed']) {
   test(`FE-02 ${reason} 상태에서 대체 카드를 표시하고 조회하지 않는다`, async ({ page }) => {
@@ -169,15 +164,14 @@ for (const reason of ['legacy', 'limit_reached', 'generation_failed']) {
     await startGame(page, reason === 'legacy' ? {} : {
       scene_entry_turn: 1, scene_image: { status: 'fallback', entry_turn: 1, reason },
     });
-    await expect(fallbackCard(page)).toBeVisible();
-    await expect(page.getByRole('button', { name: openingChoice, exact: true })).toBeEnabled();
+    await expectSceneRevealed(page, fallbackBubble, openingNarrative, openingChoice);
     await page.clock.runFor(4_500);
     expect(requests).toBe(0);
     expect(staticRequests).toBe(0);
   });
 }
 
-test('FE-01 대기에서 생성 실패로 확정되면 상태 조회를 중단한다', async ({ page }) => {
+test('FE-126 이미지 생성이 실패하면 대체 카드와 서사 및 선택지를 함께 표시한다', async ({ page }) => {
   await page.clock.install();
   let reads = 0;
   await page.route(`**${statusPath(sessionId, 1)}`, (route) => {
@@ -187,11 +181,42 @@ test('FE-01 대기에서 생성 실패로 확정되면 상태 조회를 중단�
     });
   });
   await startGame(page, { scene_entry_turn: 1, scene_image: pending(1) });
-  await expect(generationStatus(page)).toBeVisible();
+  await expectSceneWaiting(page, openingNarrative, openingChoice);
   await page.clock.runFor(2_500);
-  await expect(fallbackCard(page)).toBeVisible();
+  await expectSceneRevealed(page, fallbackBubble, openingNarrative, openingChoice);
   await page.clock.runFor(4_500);
   expect(reads).toBe(1);
+});
+
+test('FE-126 조회가 응답하지 않아도 25초가 지나면 대체 카드와 서사를 표시한다', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-15T12:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-12-15T12:01:00Z'));
+  let releaseResponse = () => {};
+  const response = new Promise<void>((resolve) => { releaseResponse = resolve; });
+  let reads = 0;
+  await page.route(`**${statusPath(sessionId, 1)}`, async (route) => {
+    reads += 1;
+    await response;
+    await route.fulfill({ json: { session_id: sessionId, scene_image: ready(sessionId, 1) } }).catch(() => {});
+  });
+  await serveImage(page, sessionId, 1);
+
+  try {
+    await startGame(page, { scene_entry_turn: 1, scene_image: pending(1) });
+    await expectSceneWaiting(page, openingNarrative, openingChoice);
+    await page.clock.runFor(24_000);
+    await expect.poll(() => reads).toBe(1);
+    await expectSceneWaiting(page, openingNarrative, openingChoice);
+    await page.clock.runFor(1_500);
+    await expectSceneRevealed(page, fallbackBubble, openingNarrative, openingChoice);
+    releaseResponse();
+    await page.clock.runFor(4_500);
+    await expect(fallbackCard(page)).toBeVisible();
+    await expect(loaded(page, sessionId, 1)).toHaveCount(0);
+    expect(reads).toBe(1);
+  } finally {
+    releaseResponse();
+  }
 });
 
 test('FE-02 엔딩 조회 실패와 빈 목록을 구분한다', async ({ page }) => {
@@ -254,7 +279,7 @@ test('FE-02 대기 엔딩만 갱신하고 다시 열면 저장된 장면을 표�
   await expect(loaded(page, storedId, 3)).toHaveCount(0);
 });
 
-test('FE-110 같은 이미지 키의 진행 응답 뒤에도 조회가 끝난 이미지를 표시한다', async ({ page }) => {
+test('FE-126 같은 장면 진입 번호를 받은 턴은 서사를 바로 표시하고 이미지를 추가하지 않는다', async ({ page }) => {
   await page.clock.install();
   let reads = 0;
   await page.route(`**${statusPath(sessionId, 1)}`, (route) => {
@@ -265,18 +290,20 @@ test('FE-110 같은 이미지 키의 진행 응답 뒤에도 조회가 끝난 �
     json: {
       ...initial, turn: 2, scene_id: 2, narrative: nextNarrative, choices: [nextChoice],
       asset_key: 'ch1_revolution_scene_02', tendency: 'moderate', trust_delta: 0, ending: null,
-      scene_entry_turn: 1, scene_image: null,
+      scene_entry_turn: 1, scene_image: pending(1),
     },
   }));
   await serveImage(page, sessionId, 1);
   await startGame(page, { scene_entry_turn: 1, scene_image: pending(1) });
-  await expect(generationStatus(page)).toBeVisible();
+  await expectSceneWaiting(page, openingNarrative, openingChoice);
   await page.clock.runFor(2_500);
   await expect(loaded(page, sessionId, 1)).toHaveJSProperty('naturalWidth', 1);
 
   await page.getByRole('button', { name: openingChoice, exact: true }).click();
   await expect(page.getByText(nextNarrative, { exact: true })).toBeVisible();
-  await expect(loaded(page, sessionId, 1)).toBeVisible();
+  await expect(page.getByRole('button', { name: nextChoice, exact: true })).toBeEnabled();
+  await expect(page.getByRole('log').getByRole('img', { name: '장면 이미지' })).toHaveCount(1);
+  await expect(preparationStatus(page)).toHaveCount(0);
   await expect(fallbackCard(page)).toHaveCount(0);
   await page.clock.runFor(4_500);
   expect(reads).toBe(1);
