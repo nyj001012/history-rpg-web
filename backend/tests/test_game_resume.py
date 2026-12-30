@@ -15,7 +15,7 @@ from app.domain.session.game_session import GameSession
 from app.infrastructure.mongo_session_store import MongoSessionStore, _play_log, _session_state
 from app.schemas.gm import GMDecision
 from test_game_api import CHAPTER, TURN, FakeGMTransport, decision, start, turn
-from test_scene_images_api import COOKIE, PNG, empty_database
+from test_scene_images_api import COOKIE, PNG, Generator, app_with, database, empty_database, finished
 
 
 RESUME = f"/api/game/chapters/{CHAPTER}/savepoint"
@@ -163,7 +163,9 @@ def test_mongo_previous_20_turn_round_resumes_with_previous_logs(empty_database,
         row = empty_database.playthroughs.find_one(key)
         empty_database.play_logs.insert_many(row["turn_history"])
         empty_database.playthroughs.update_one(key, {
-            "$unset": {"state.max_turn": "", "state.opening.max_turn": "", "turn_history": ""},
+            "$unset": {
+                "state.max_turn": "", "state.opening.max_turn": "", "turn_history": "", "scene_images": "",
+            },
         })
         empty_database.progress_saves.update_one(key, {"$unset": {"image_stage": ""}})
         monkeypatch.setitem(main.CHAPTERS, CHAPTER, chapter)
@@ -171,46 +173,46 @@ def test_mongo_previous_20_turn_round_resumes_with_previous_logs(empty_database,
         restored = resume(client)
         assert_checkpoint(restored, saved)
         assert restored["session"]["max_turn"] == 20
+        assert restored["session"]["scene_image"] is None
+        assert restored["session"]["scene_images"] == []
         assert turn(client, session_id, "새로운 19턴")["turn"] == 19
         ending = turn(client, session_id, "마지막 20턴")
         assert (ending["turn"], ending["ending"]) == (20, "turn_limit_reached")
         assert resume(client) == {"status": "no_save"}
 
 
-def test_mongo_saved_image_stays_addressable_and_later_scene_is_removed(empty_database, seed_image_stages):
-    seed_image_stages(empty_database, {2: "development", 3: "crisis"})
-    with TestClient(main.create_app(gm_transport=rewind_transport())) as client:
+def test_mongo_resume_restores_every_saved_scene_image_and_removes_later_scene(database, seed_image_stages):
+    seed_image_stages(database, {2: "development", 3: "crisis"})
+    with TestClient(app_with(Generator(), turns=(decision(), decision()))) as client:
         opening = start(client)
         session_id = opening["session_id"]
+        opening_image = finished(client, session_id, opening["scene_entry_turn"])
         saved = turn(client, session_id, "저장한 장면")
+        saved_image = finished(client, session_id, saved["scene_entry_turn"])
+        assert opening_image["status"] == saved_image["status"] == "ready"
+        assert opening_image["entry_turn"] < saved_image["entry_turn"]
         save_position(client, saved)
         later = turn(client, session_id, "되돌릴 장면")
         key = {"playthrough_id": session_id}
-        before = empty_database.playthroughs.find_one(key)
+        before = database.playthroughs.find_one(key)
         assert str(later["scene_entry_turn"]) in before["scene_images"]["jobs"]
         assert later["scene_entry_turn"] > saved["scene_entry_turn"]
 
-        saved_entry = str(saved["scene_entry_turn"])
-        image = {
-            "id": "saved-image", "owner_id": before["user_id"], "input_hash": "saved-input",
-            "content_hash": "saved-content", "media_type": "image/png", "data": PNG,
-        }
-        empty_database.scene_images.insert_one(image)
-        empty_database.playthroughs.update_one(key, {"$set": {
-            f"scene_images.jobs.{saved_entry}.status": "ready",
-            f"scene_images.jobs.{saved_entry}.image_id": image["id"],
-        }})
-        checkpoint = empty_database.progress_saves.find_one(key)
+        checkpoint = database.progress_saves.find_one(key)
         restored = resume(client)
         assert_checkpoint(restored, saved)
-        assert restored["session"]["scene_image"]["status"] == "ready"
-        image_response = client.get(restored["session"]["scene_image"]["image_url"])
-        assert image_response.status_code == 200
-        assert image_response.content == PNG
-        row = empty_database.playthroughs.find_one(key)
+        assert restored["session"]["scene_image"] == saved_image
+        assert restored["session"]["scene_images"] == [opening_image, saved_image]
+        for image, narrative in ((opening_image, opening["narrative"]), (saved_image, saved["narrative"])):
+            assert restored["history"][image["entry_turn"] - 1]["narrative"] == narrative
+            image_response = client.get(image["image_url"])
+            assert image_response.status_code == 200
+            assert image_response.content == PNG
+
+        row = database.playthroughs.find_one(key)
         assert row["scene_images"]["current_entry_turn"] == saved["scene_entry_turn"]
         assert list(row["scene_images"]["jobs"]) == ["1", str(saved["scene_entry_turn"])]
-        assert empty_database.progress_saves.find_one(key) == checkpoint
+        assert database.progress_saves.find_one(key) == checkpoint
         image_path = f"/api/game/sessions/{session_id}/scene-images"
         assert client.get(f"{image_path}/{saved['scene_entry_turn']}").status_code == 200
         assert client.get(f"{image_path}/{later['scene_entry_turn']}").status_code == 404

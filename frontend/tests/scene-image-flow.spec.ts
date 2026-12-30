@@ -116,6 +116,58 @@ test('FE-128 저장 조회와 게임 시작 대기에 로딩 카드를 표시한
   }
 });
 
+test('FE-130 저장한 두 장면 이미지를 다시 불러와 각 서사 위에 표시한다', async ({ page }) => {
+  const openingImage = ready(sessionId, 1);
+  const latestImage = ready(sessionId, 2);
+  const latest = {
+    ...initial, turn: 2, max_turn: 42, scene_id: 2, asset_key: 'ch1_revolution_scene_02',
+    narrative: nextNarrative, choices: [nextChoice], trust_delta: 0, ending: null,
+    scene_entry_turn: 2, scene_image: latestImage,
+  };
+  let saved = false;
+  await page.route(`**/api/game/chapters/${chapterId}/savepoint`, route => route.fulfill({
+    json: saved ? {
+      status: 'loaded', saved_turn: latest.turn,
+      session: { ...latest, scene_images: [pending(1), latestImage] },
+      history: [
+        { turn: 1, narrative: openingNarrative, choices: [openingChoice], player_input: null, trust_delta: null },
+        { turn: 2, narrative: nextNarrative, choices: [nextChoice], player_input: openingChoice, trust_delta: 0 },
+      ],
+    } : { status: 'no_save' },
+  }));
+  await page.route('**/api/game/start', route => route.fulfill({
+    json: { ...initial, scene_entry_turn: 1, scene_image: openingImage },
+  }));
+  await page.route('**/api/game/turn', route => route.fulfill({ json: latest }));
+  await page.route('**/api/game/save', route => {
+    expect(route.request().postDataJSON()).toEqual({ session_id: sessionId, turn: 2 });
+    saved = true;
+    return route.fulfill({ json: { session_id: sessionId, turn: 2, save: { status: 'saved', operation: 'manual' } } });
+  });
+  await page.route(`**${statusPath(sessionId, 1)}`, route => route.fulfill({
+    json: { session_id: sessionId, scene_image: openingImage },
+  }));
+  await serveImage(page, sessionId, 1);
+  await serveImage(page, sessionId, 2);
+
+  await page.goto(chapterPath);
+  await confirmPersona(page);
+  await page.getByRole('button', { name: openingChoice, exact: true }).click();
+  await expectSceneRevealed(page, imageBubble(2), nextNarrative, nextChoice);
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(page.getByRole('button', { name: '저장됨' })).toBeDisabled();
+
+  await page.reload();
+  await expectSceneRevealed(page, imageBubble(2), nextNarrative, nextChoice);
+  await expectSceneRevealed(page, imageBubble(1), openingNarrative, nextChoice);
+  const images = page.getByRole('log').getByRole('img', { name: '장면 이미지' });
+  await expect(images).toHaveCount(2);
+  for (const turn of [1, 2]) {
+    await expect(images.nth(turn - 1)).toHaveAttribute('src', imagePath(sessionId, turn));
+    await expect(images.nth(turn - 1)).toHaveJSProperty('naturalWidth', 1);
+  }
+});
+
 test('FE-126 첫 장면 준비가 끝나면 이미지와 서사 및 선택지를 함께 표시한다', async ({ page }) => {
   await page.clock.install();
   const unexpectedRequests: string[] = [];

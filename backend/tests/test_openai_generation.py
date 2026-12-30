@@ -352,7 +352,16 @@ def test_be11_openapi_matches_merged_baseline():
         assert schema["properties"].pop("source_progress")["anyOf"]
         if "source_progress" in schema.get("required", []):
             schema["required"].remove("source_progress")
-    assert schemas["ResumedSession"]["properties"].pop("source_progress")["anyOf"]
+    resumed_session = schemas["ResumedSession"]["properties"]
+    scene_images = resumed_session["scene_images"]
+    assert scene_images["type"] == "array"
+    assert scene_images["items"]["discriminator"]["propertyName"] == "status"
+    assert scene_images["items"]["discriminator"]["mapping"] == {
+        "pending": "#/components/schemas/SceneImagePending",
+        "ready": "#/components/schemas/SceneImageReady",
+        "fallback": "#/components/schemas/SceneImageFallback",
+    }
+    assert resumed_session.pop("source_progress")["anyOf"]
     if "source_progress" in schemas["ResumedSession"].get("required", []):
         schemas["ResumedSession"]["required"].remove("source_progress")
     del schemas["SourceProgress"]

@@ -1,12 +1,27 @@
+import os
 from base64 import b64decode
 from dataclasses import replace
 
 import pytest
 
+from app import config
+
 
 @pytest.fixture(autouse=True)
-def isolate_provider(monkeypatch):
-    # 빈 환경 변수로 로컬 .env의 실제 키보다 우선하도록 한다.
+def isolate_local_settings(monkeypatch):
+    local_env_path = config.DEFAULT_ENV_PATH
+    load_env_file = config._load_env_file
+
+    def load_test_env_file(path):
+        if path == local_env_path:
+            return {}
+        return load_env_file(path)
+
+    monkeypatch.setattr(config, "_load_env_file", load_test_env_file)
+    if os.getenv("DB_TEST_URI") == "":
+        monkeypatch.delenv("DB_TEST_URI")
+
+    # 테스트에서 지정한 키만 외부 서비스 설정에 반영한다.
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("OPENAI_API_KEY", "")
     monkeypatch.setenv("LLM_API_KEY", "")
