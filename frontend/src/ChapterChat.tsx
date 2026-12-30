@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, use
 import { motion, useAnimationControls } from 'framer-motion';
 import { SceneImageCard } from './SceneImageCard';
 import { PersonaSetup } from './Protagonist';
-import { GameApiError, loadSavepoint, saveGame, startGame, submitTurn, type PlayerStatusReport, type ResumedSession, type ResumeHistoryEntry, type SourceProgress, type StartResponse, type TurnResponse } from './api/gameApi';
+import { GameApiError, loadSavepoint, saveGame, startGame, submitTurn, type PlayerStatusReport, type ResumedSession, type ResumeHistoryEntry, type SceneImageStatus, type SourceProgress, type StartResponse, type TurnResponse } from './api/gameApi';
 import { GameHeader, ReportIcon, useGameTextSize } from './EndingArchive.tsx';
 
 function InfluenceIcon() {
@@ -500,6 +500,7 @@ type ChapterChatProps = {
 };
 
 type ChatEntry =
+  | { kind: 'scene'; sessionId: string; entryTurn: number | null; image: SceneImageStatus | null }
   | { kind: 'opening'; setting: string; text: string }
   | { kind: 'history' | 'question' | 'narrative'; text: string }
   | { kind: 'player'; text: string; interrupted?: boolean }
@@ -602,7 +603,7 @@ function updateConversation(state: Conversation, event: ConversationEvent): Conv
 type BackendGame = {
   session: StartResponse | TurnResponse | ResumedSession | null;
   log: ChatEntry[];
-  phase: 'loading' | 'load-error' | 'setup' | 'starting' | 'ready' | 'submitting';
+  phase: 'loading' | 'load-error' | 'setup' | 'starting' | 'waiting-image' | 'ready' | 'submitting';
   failure: { message: string; action: string | null } | null;
 };
 
@@ -612,12 +613,67 @@ function gameErrorMessage(error: unknown) {
   return error instanceof GameApiError ? error.message : '게임 서버의 응답을 읽을 수 없습니다.';
 }
 
-function restoreHistory(history: ResumeHistoryEntry[], setting: string): ChatEntry[] {
+function sceneEntry(session: StartResponse | TurnResponse | ResumedSession): ChatEntry {
+  return {
+    kind: 'scene', sessionId: session.session_id,
+    entryTurn: session.scene_entry_turn ?? null, image: session.scene_image ?? null,
+  };
+}
+
+function waitForSceneImage(sessionId: string, image: SceneImageStatus, signal: AbortSignal): Promise<SceneImageStatus> {
+  if (image.status !== 'pending') return Promise.resolve(image);
+  return new Promise((resolve) => {
+    const controller = new AbortController();
+    const fallback: SceneImageStatus = { status: 'fallback', entry_turn: image.entry_turn, reason: 'unavailable' };
+    let pollTimer: ReturnType<typeof setTimeout>;
+    let finished = false;
+    const finish = (result: SceneImageStatus) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(pollTimer);
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', cancel);
+      controller.abort();
+      resolve(result);
+    };
+    const cancel = () => finish(fallback);
+    const poll = async () => {
+      try {
+        const response = await fetch(`/api/game/sessions/${encodeURIComponent(sessionId)}/scene-images/${image.entry_turn}`, { signal: controller.signal });
+        if (response.status === 404) return finish(fallback);
+        if (response.ok) {
+          const result = await response.json();
+          const next = result.scene_image;
+          if (result.session_id === sessionId && next?.entry_turn === image.entry_turn && (next.status === 'ready' || next.status === 'fallback')) {
+            return finish(next);
+          }
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+      }
+      if (!finished) pollTimer = setTimeout(poll, 2000);
+    };
+    const timeout = setTimeout(() => finish(fallback), 25000);
+    signal.addEventListener('abort', cancel, { once: true });
+    if (signal.aborted) cancel();
+    else pollTimer = setTimeout(poll, 2000);
+  });
+}
+
+async function settleScene<T extends StartResponse | TurnResponse | ResumedSession>(session: T, signal: AbortSignal): Promise<T> {
+  const image = session.scene_image;
+  if (!image || image.status !== 'pending' || image.entry_turn !== session.scene_entry_turn) return session;
+  return { ...session, scene_image: await waitForSceneImage(session.session_id, image, signal) };
+}
+
+function restoreHistory(history: ResumeHistoryEntry[], setting: string, session: ResumedSession): ChatEntry[] {
   return history.flatMap((entry, index): ChatEntry[] => {
-    if (index === 0) return [{ kind: 'opening', setting, text: entry.narrative }];
     const entries: ChatEntry[] = [];
     if (entry.player_input !== null) entries.push({ kind: 'player', text: entry.player_input });
-    entries.push({ kind: 'narrative', text: entry.narrative });
+    if (entry.turn === (session.scene_entry_turn ?? history[0]?.turn)) entries.push(sceneEntry(session));
+    entries.push(index === 0
+      ? { kind: 'opening', setting, text: entry.narrative }
+      : { kind: 'narrative', text: entry.narrative });
     if (entry.trust_delta) {
       const change = entry.trust_delta > 0 ? '상승했습니다.' : '하락했습니다.';
       entries.push({ kind: 'history', text: `신뢰도가 ${Math.abs(entry.trust_delta)} ${change}` });
@@ -645,8 +701,13 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
         setGame(startingGame);
         return;
       }
+      if (result.session.scene_image?.status === 'pending' && result.session.scene_image.entry_turn === result.session.scene_entry_turn) {
+        setGame({ session: result.session, log: [], phase: 'waiting-image', failure: null });
+      }
+      const session = await settleScene(result.session, controller.signal);
+      if (request.current !== controller) return;
       setSavedPosition({ sessionId: result.session.session_id, turn: result.saved_turn });
-      setGame({ session: result.session, log: restoreHistory(result.history, setting ?? ''), phase: 'ready', failure: null });
+      setGame({ session, log: restoreHistory(result.history, setting ?? '', session), phase: 'ready', failure: null });
     } catch (error) {
       if (request.current !== controller) return;
       const message = error instanceof GameApiError && error.message === 'resume_unavailable'
@@ -665,11 +726,16 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
     setGame({ ...startingGame, phase: 'starting' });
 
     try {
-      const session = await startGame(chapterId, personaInput, controller.signal);
+      let session = await startGame(chapterId, personaInput, controller.signal);
       if (request.current !== controller) return;
+      if (session.scene_image?.status === 'pending' && session.scene_image.entry_turn === session.scene_entry_turn) {
+        setGame({ session, log: [], phase: 'waiting-image', failure: null });
+        session = await settleScene(session, controller.signal);
+        if (request.current !== controller) return;
+      }
       setGame({
         session,
-        log: [{ kind: 'opening', setting: setting ?? '', text: session.narrative }],
+        log: [sceneEntry(session), { kind: 'opening', setting: setting ?? '', text: session.narrative }],
         phase: 'ready',
         failure: null,
       });
@@ -744,17 +810,25 @@ function useBackendGame(chapterId: string | undefined, setting: string | undefin
     }));
 
     try {
-      const response = await submitTurn(session.session_id, action, controller.signal);
+      let response = await submitTurn(session.session_id, action, controller.signal);
       if (request.current !== controller) return;
       if (response.session_id !== session.session_id || response.turn <= session.turn) {
         throw new GameApiError('현재 회차와 턴이 일치하지 않습니다. 다시 시도해 주세요.');
+      }
+      const newScene = response.scene_entry_turn != null && response.scene_entry_turn !== (session.scene_entry_turn ?? null);
+      if (newScene && response.scene_image?.status === 'pending' && response.scene_image.entry_turn === response.scene_entry_turn) {
+        setGame((current) => ({ ...current, phase: 'waiting-image' }));
+        response = await settleScene(response, controller.signal);
+        if (request.current !== controller) return;
       }
       if (response.save?.status === 'saved') {
         setSavedPosition({ sessionId: response.session_id, turn: response.turn });
       } else if (response.save?.status === 'failed') {
         setSaveNotice(response.save.operation === 'automatic' ? '자동 저장에 실패했습니다.' : response.save.stage === 'cleanup' ? '엔딩 보관은 완료됐지만 진행 저장 정리에 실패했습니다.' : '엔딩 보관에 실패했습니다.');
       }
-      const entries: ChatEntry[] = [{ kind: 'narrative', text: response.narrative }];
+      const entries: ChatEntry[] = [];
+      if (newScene) entries.push(sceneEntry(response));
+      entries.push({ kind: 'narrative', text: response.narrative });
       if (response.trust_delta !== 0) {
         const change = response.trust_delta > 0 ? '상승했습니다.' : '하락했습니다.';
         entries.push({ kind: 'history', text: `신뢰도가 ${Math.abs(response.trust_delta)} ${change}` });
@@ -798,6 +872,8 @@ function ChatLogEntry({ entry, reduceMotion }: { entry: ChatEntry; reduceMotion:
   };
 
   switch (entry.kind) {
+    case 'scene':
+      return <motion.div className="chat-inline-scene" {...rise}><SceneImageCard sessionId={entry.sessionId} entryTurn={entry.entryTurn} initialImage={entry.image} /></motion.div>;
     case 'opening':
       return <motion.article className="chat-narrative" {...rise}><h2>{entry.setting}</h2><p>{entry.text}</p></motion.article>;
     case 'history':
@@ -841,9 +917,9 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
   const { reveal, interruptCount, turnCount } = conversation;
   const log = usesBackend ? game.log : conversation.log;
   const trust = usesBackend ? game.session?.current_trust ?? null : conversation.trust;
-  const suggestions = usesBackend ? game.session?.choices ?? [] : scenario?.suggestions ?? [];
+  const suggestions = usesBackend ? (game.phase === 'waiting-image' ? [] : game.session?.choices ?? []) : scenario?.suggestions ?? [];
   const draftAction = draft.trim();
-  const inputDisabled = usesBackend && (!game.session || game.ending !== null);
+  const inputDisabled = usesBackend && (!game.session || game.ending !== null || game.phase === 'waiting-image');
   const inputTooLong = usesBackend && [...draftAction].length > maxPlayerInputLength;
   const isAnimating = reveal !== null;
   const reduceMotion = useSyncExternalStore(subscribeToReducedMotion, getReducedMotion);
@@ -897,7 +973,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
 
   useEffect(() => {
     const element = logRef.current;
-    const hasPlayerAction = usesBackend ? log.length > 1 : turnCount > 0;
+    const hasPlayerAction = usesBackend ? log.some((entry) => entry.kind === 'player') : turnCount > 0;
     if (hasPlayerAction && followLog.current && element) element.scrollTop = element.scrollHeight;
   }, [log, turnCount, usesBackend]);
 
@@ -1041,18 +1117,6 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
             onToggleDashboard={() => setShowDashboard((previous) => !previous)}
           />}
           {game.session && (
-            <button
-              type="button"
-              className="chat-mobile-stats report-toggle"
-              aria-controls="chat-dashboard"
-              aria-expanded={showDashboard}
-              onClick={() => setShowDashboard(previous => !previous)}
-            >
-              <ReportIcon />
-              {showDashboard ? '보고서 닫기' : '상태 보고서'}
-            </button>
-          )}
-          {game.session && (
             <SourceTimeline
               progress={game.session.source_progress}
               saving={game.saving}
@@ -1061,8 +1125,20 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
               onSave={() => void game.save()}
             />
           )}
-          {game.session && <SceneImageCard key={`${game.session.session_id}-${game.session.scene_entry_turn}`} sessionId={game.session.session_id} entryTurn={game.session.scene_entry_turn ?? null} initialImage={game.session.scene_image ?? null} />}
         </div>
+
+        {game.session && (
+          <button
+            type="button"
+            className="chat-mobile-stats report-toggle"
+            aria-controls="chat-dashboard"
+            aria-expanded={showDashboard}
+            onClick={() => setShowDashboard(previous => !previous)}
+          >
+            <ReportIcon />
+            {showDashboard ? '보고서 닫기' : '상태 보고서'}
+          </button>
+        )}
 
         <div
           ref={logRef}
@@ -1090,6 +1166,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
         <form className="chat-composer" onSubmit={submitAction}>
           {game.saveNotice && <p className="chat-game-status" role="status">{game.saveNotice}</p>}
           {usesBackend && game.phase === 'submitting' && <p className="chat-game-status" role="status">턴 응답을 기다리는 중입니다.</p>}
+          {usesBackend && game.phase === 'waiting-image' && <p className="chat-game-status" role="status">장면과 이야기를 준비하고 있습니다.</p>}
           {game.failure && (
             <div className="chat-game-error">
               <p role="alert">{game.failure.action === null ? '게임을 시작하지 못했습니다.' : '행동을 처리하지 못했습니다.'} {game.failure.message}</p>

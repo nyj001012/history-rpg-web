@@ -117,7 +117,7 @@ test('FE-02 200 응답을 PNG로 디코딩할 수 없으면 대체 카드를 표
   await expectFallback(page, 1);
 });
 
-test('FE-02 다음 장면의 PNG가 로드되면 대체 카드에서 이미지로 바뀐다', async ({ page }) => {
+test('FE-126 다음 장면의 PNG를 표시하고 이전 장면의 대체 카드를 남긴다', async ({ page }) => {
   await mockGame(page);
   await page.route(`**${imagePath(1)}`, (route) => route.fulfill({ status: 404 }));
   await servePng(page, 2);
@@ -127,7 +127,7 @@ test('FE-02 다음 장면의 PNG가 로드되면 대체 카드에서 이미지�
 
   await page.getByRole('button', { name: openingChoice, exact: true }).click();
   await expectLoadedImage(page, 2);
-  await expect(fallbackCard(page)).toHaveCount(0);
+  await expect(page.getByRole('log').getByRole('region', { name: '장면 이미지 대체 카드' })).toHaveCount(1);
 });
 
 test('FE-01 이전 장면 이미지의 지연된 오류가 새 이미지를 가리지 않는다', async ({ page }) => {
@@ -145,5 +145,5 @@ test('FE-01 이전 장면 이미지의 지연된 오류가 새 이미지를 가�
   await previousImage.evaluate((image) => image.dispatchEvent(new Event('error')));
 
   await expectLoadedImage(page, 2);
-  await expect(fallbackCard(page)).toHaveCount(0);
+  await expectFallback(page, 1);
 });
