@@ -1713,7 +1713,7 @@
     display: none;
   }
 
-  .chapter-chat:has(.chat-dashboard[data-open="true"]) :is(.chat-log, .chat-composer, .chat-scene-wrap) {
+  .chapter-chat:has(.chat-dashboard[data-open="true"]) :is(.chat-log, .chat-composer, .chat-scene-wrap, .chat-source-progress) {
     visibility: hidden;
   }
 }

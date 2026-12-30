@@ -1052,6 +1052,15 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
               {showDashboard ? '보고서 닫기' : '상태 보고서'}
             </button>
           )}
+          {game.session && (
+            <SourceTimeline
+              progress={game.session.source_progress}
+              saving={game.saving}
+              alreadySaved={game.alreadySaved}
+              canSave={game.canSave}
+              onSave={() => void game.save()}
+            />
+          )}
           {game.session && <SceneImageCard key={`${game.session.session_id}-${game.session.scene_entry_turn}`} sessionId={game.session.session_id} entryTurn={game.session.scene_entry_turn ?? null} initialImage={game.session.scene_image ?? null} />}
         </div>
 
@@ -1079,15 +1088,6 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
         </div>
 
         <form className="chat-composer" onSubmit={submitAction}>
-          {game.session && (
-            <SourceTimeline
-              progress={game.session.source_progress}
-              saving={game.saving}
-              alreadySaved={game.alreadySaved}
-              canSave={game.canSave}
-              onSave={() => void game.save()}
-            />
-          )}
           {game.saveNotice && <p className="chat-game-status" role="status">{game.saveNotice}</p>}
           {usesBackend && game.phase === 'submitting' && <p className="chat-game-status" role="status">턴 응답을 기다리는 중입니다.</p>}
           {game.failure && (
