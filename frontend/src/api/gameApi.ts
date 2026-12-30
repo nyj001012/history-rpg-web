@@ -20,7 +20,10 @@ export type PlayerStatusReport = {
   npc_reaction: string | null;
 };
 
+export type SourceProgress = { sequence: number; total: number; title: string };
+
 type GameResponse = {
+  source_progress: SourceProgress | null;
   max_turn?: number;
   scene_entry_turn?: number | null;
   scene_image?: SceneImageStatus | null;
@@ -65,6 +68,25 @@ type ResumeResponse =
   | { status: 'no_save' }
   | { status: 'loaded'; saved_turn: number; session: ResumedSession; history: ResumeHistoryEntry[] };
 
+type WireGameResponse<Body extends GameResponse> =
+  Omit<Body, 'source_progress'> & { source_progress?: unknown };
+
+type WireResumeResponse =
+  | { status: 'no_save' }
+  | { status: 'loaded'; saved_turn: number; session: WireGameResponse<ResumedSession>; history: ResumeHistoryEntry[] };
+
+function parseSourceProgress(value: unknown): SourceProgress | null {
+  if (typeof value !== 'object' || value === null) return null;
+
+  const { sequence, total, title } = value as Record<string, unknown>;
+  if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence < 1 ||
+      typeof total !== 'number' || !Number.isSafeInteger(total) || total < sequence ||
+      typeof title !== 'string' || !title.trim()) {
+    return null;
+  }
+  return { sequence, total, title };
+}
+
 export class GameApiError extends Error {
   readonly status?: number;
 
@@ -106,16 +128,19 @@ function postGame<ResponseBody>(
   });
 }
 
-export function startGame(
+export async function startGame(
   chapterId: string,
   personaInput: string | null,
   signal?: AbortSignal,
 ): Promise<StartResponse> {
-  return postGame('/api/game/start', { chapter_id: chapterId, persona_input: personaInput }, signal);
+  const result = await postGame<WireGameResponse<StartResponse>>(
+    '/api/game/start', { chapter_id: chapterId, persona_input: personaInput }, signal,
+  );
+  return { ...result, source_progress: parseSourceProgress(result.source_progress) };
 }
 
 export async function loadSavepoint(chapterId: string, signal?: AbortSignal): Promise<ResumeResponse> {
-  const result = await requestGame<ResumeResponse | null>(
+  const result = await requestGame<WireResumeResponse | null>(
     `/api/game/chapters/${encodeURIComponent(chapterId)}/savepoint`,
     { method: 'GET', signal, cache: 'no-store' },
   );
@@ -126,14 +151,17 @@ export async function loadSavepoint(chapterId: string, signal?: AbortSignal): Pr
         session.turn === savedTurn && savedTurn > 0 &&
         session.report?.stats && Array.isArray(session.report.persona) &&
         Array.isArray(session.choices) && Array.isArray(history) && history.length === savedTurn) {
-      return result;
+      return { ...result, session: { ...session, source_progress: parseSourceProgress(session.source_progress) } };
     }
   }
   throw new GameApiError('저장된 게임의 응답을 읽을 수 없습니다.');
 }
 
-export function submitTurn(sessionId: string, playerInput: string, signal?: AbortSignal): Promise<TurnResponse> {
-  return postGame('/api/game/turn', { session_id: sessionId, player_input: playerInput }, signal);
+export async function submitTurn(sessionId: string, playerInput: string, signal?: AbortSignal): Promise<TurnResponse> {
+  const result = await postGame<WireGameResponse<TurnResponse>>(
+    '/api/game/turn', { session_id: sessionId, player_input: playerInput }, signal,
+  );
+  return { ...result, source_progress: parseSourceProgress(result.source_progress) };
 }
 
 export function saveGame(request: ManualSaveRequest, signal?: AbortSignal): Promise<ManualSaveResponse> {

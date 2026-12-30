@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, use
 import { motion, useAnimationControls } from 'framer-motion';
 import { SceneImageCard } from './SceneImageCard';
 import { PersonaSetup } from './Protagonist';
-import { GameApiError, loadSavepoint, saveGame, startGame, submitTurn, type PlayerStatusReport, type ResumedSession, type ResumeHistoryEntry, type StartResponse, type TurnResponse } from './api/gameApi';
+import { GameApiError, loadSavepoint, saveGame, startGame, submitTurn, type PlayerStatusReport, type ResumedSession, type ResumeHistoryEntry, type SourceProgress, type StartResponse, type TurnResponse } from './api/gameApi';
 import { GameHeader, ReportIcon, useGameTextSize } from './EndingArchive.tsx';
 
 function InfluenceIcon() {
@@ -321,8 +321,64 @@ function PixelPortrait() {
 
 const tendencyLabels = { moderate: '온건', radical: '급진', madness: '광기' };
 
+type SourceTimelineProps = {
+  progress: SourceProgress | null;
+  saving: boolean;
+  alreadySaved: boolean;
+  canSave: boolean;
+  onSave: () => void;
+};
+
+function SourceTimeline({ progress, saving, alreadySaved, canSave, onSave }: SourceTimelineProps) {
+  return (
+    <div className="chat-source-progress" role="group" aria-label="사료 진행">
+      <div className="chat-source-details">
+        {progress && <div className="chat-source-title">{progress.title}</div>}
+        <div
+          className="chat-source-track"
+          role="img"
+          aria-label={progress ? `현재 사료 ${progress.sequence}, 전체 ${progress.total}` : '현재 사료 정보 없음'}
+        >
+          {Array.from({ length: progress?.total ?? 12 }, (_, index) => {
+            const sequence = index + 1;
+            const state = progress && sequence < progress.sequence ? 'completed' :
+              progress && sequence === progress.sequence ? 'current' : 'upcoming';
+            return (
+              <span
+                key={sequence}
+                className="chat-source-node"
+                data-source-state={state}
+                aria-current={state === 'current' ? 'step' : undefined}
+              />
+            );
+          })}
+        </div>
+      </div>
+      <button
+        type="button"
+        className="chat-save-button"
+        data-save-state={saving ? 'saving' : alreadySaved ? 'saved' : 'ready'}
+        disabled={!canSave}
+        onClick={onSave}
+      >
+        {alreadySaved ? (
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M3 8.5l3.2 3.2L13 4.8" />
+          </svg>
+        ) : !saving ? (
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <rect x="3" y="2" width="10" height="12" rx="1" />
+            <path d="M5.5 6h5M5.5 9h3.5" />
+          </svg>
+        ) : null}
+        <span>{saving ? '저장 중...' : alreadySaved ? '저장됨' : '저장'}</span>
+      </button>
+    </div>
+  );
+}
+
 type ChatDashboardProps = { open: boolean } & (
-  | { turn: number; report: PlayerStatusReport }
+  | { report: PlayerStatusReport }
   | { scenario: Scenario }
 );
 
@@ -345,7 +401,7 @@ function ChatDashboard(props: ChatDashboardProps) {
       tabIndex={0}
     >
       <header className="chat-panel-heading">
-        <span>{'report' in props ? `상태 보고서 ${props.turn}턴` : props.scenario.report}</span>
+        <span>{'report' in props ? '상태 보고서' : props.scenario.report}</span>
         <h2 id="chat-dashboard-heading">광기판독기</h2>
       </header>
 
@@ -985,35 +1041,6 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
             onToggleDashboard={() => setShowDashboard((previous) => !previous)}
           />}
           {game.session && (
-            <div className="chat-turn-progress">
-              {typeof game.session.max_turn === 'number' && game.session.max_turn > 0 ? (
-                <>
-                  <span>{game.session.turn} / {game.session.max_turn}턴</span>
-                  <progress aria-label="턴 진행도" value={game.session.turn} max={game.session.max_turn} />
-                </>
-              ) : <span>{game.session.turn}턴</span>}
-              <button
-                type="button"
-                className="chat-save-button"
-                data-save-state={game.saving ? 'saving' : game.alreadySaved ? 'saved' : 'ready'}
-                disabled={!game.canSave}
-                onClick={() => void game.save()}
-              >
-                {game.alreadySaved ? (
-                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <path d="M3 8.5l3.2 3.2L13 4.8" />
-                  </svg>
-                ) : !game.saving ? (
-                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                    <rect x="3" y="2" width="10" height="12" rx="1" />
-                    <path d="M5.5 6h5M5.5 9h3.5" />
-                  </svg>
-                ) : null}
-                <span>{game.saving ? '저장 중...' : game.alreadySaved ? '저장됨' : '저장'}</span>
-              </button>
-            </div>
-          )}
-          {game.session && (
             <button
               type="button"
               className="chat-mobile-stats report-toggle"
@@ -1024,6 +1051,15 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
               <ReportIcon />
               {showDashboard ? '보고서 닫기' : '상태 보고서'}
             </button>
+          )}
+          {game.session && (
+            <SourceTimeline
+              progress={game.session.source_progress}
+              saving={game.saving}
+              alreadySaved={game.alreadySaved}
+              canSave={game.canSave}
+              onSave={() => void game.save()}
+            />
           )}
           {game.session && <SceneImageCard key={`${game.session.session_id}-${game.session.scene_entry_turn}`} sessionId={game.session.session_id} entryTurn={game.session.scene_entry_turn ?? null} initialImage={game.session.scene_image ?? null} />}
         </div>
@@ -1045,7 +1081,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
             <section className="chat-ending" aria-labelledby="chat-ending-heading">
               <h2 id="chat-ending-heading">엔딩</h2>
               <p>{game.ending}</p>
-              <p>최종 신뢰도 {game.session.current_trust}, {game.session.turn}턴</p>
+              <p>최종 신뢰도 {game.session.current_trust}</p>
               <button className="chat-game-button" type="button" onClick={restartBackendGame}>처음부터 다시 시작</button>
             </section>
           )}
@@ -1117,7 +1153,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
         </form>
       </section>
       {game.session
-        ? <ChatDashboard open={showDashboard} turn={game.session.turn} report={game.session.report} />
+        ? <ChatDashboard open={showDashboard} report={game.session.report} />
         : <ChatDashboard open={showDashboard} scenario={scenario} />}
       <button className="chat-help" type="button" aria-label="도움말" onClick={() => setDialog('help')}>?</button>
       <dialog ref={dialogRef} className="chat-dialog" aria-labelledby="chat-dialog-heading" onClose={() => setDialog('')}>

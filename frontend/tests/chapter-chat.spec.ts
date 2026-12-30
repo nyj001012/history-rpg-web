@@ -10,6 +10,7 @@ const opening = {
   turn: 1,
   narrative: '광장에 시민들이 모여듭니다.',
   current_trust: 50,
+  source_progress: { sequence: 1, total: 12, title: '베르사유 삼부회 소집과 표결 방식 분쟁' },
   persona: [],
   stats: { trust: 50, wealth: 35, influence: 35 },
   report: {
@@ -25,6 +26,7 @@ const nextTurn = {
   turn: 2,
   narrative: '대표가 당신의 제안에 고개를 끄덕입니다.',
   current_trust: 58,
+  source_progress: { sequence: 4, total: 12, title: '바스티유 감옥 습격과 함락' },
   stats: { trust: 58, wealth: 40, influence: 35 },
   report: {
     persona: [], stats: { trust: 58, wealth: 40, influence: 35 },
@@ -42,6 +44,7 @@ const actionInput = (page: Page) => page.getByRole('textbox', { name: '당신의
 const send = (page: Page) => page.getByRole('button', { name: '실행', exact: true });
 const trust = (page: Page) => page.getByRole('meter', { name: '신뢰도' });
 const retry = (page: Page) => page.getByRole('button', { name: '다시 시도', exact: true });
+const timeline = (page: Page) => page.getByRole('group', { name: '사료 진행', exact: true });
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -93,7 +96,7 @@ test('세션을 시작해 선택지와 자유 입력으로 진행하고 엔딩�
     await choice.click();
     await expect(log.getByText(opening.choices[0], { exact: true })).toHaveCount(1);
     await expect(otherChoice).toBeDisabled();
-    await expect(page.locator('#chat-dashboard')).toContainText('1턴');
+    await expect(timeline(page).getByText(opening.source_progress.title, { exact: true })).toBeVisible();
     await expect(actionInput(page)).not.toBeEditable();
     await expect(send(page)).toBeDisabled();
     await actionInput(page).press('Enter');
@@ -112,9 +115,9 @@ test('세션을 시작해 선택지와 자유 입력으로 진행하고 엔딩�
   await send(page).click();
   await expect(log.getByText(ending.narrative, { exact: true })).toBeVisible();
   const endingCard = page.getByRole('region', { name: '엔딩', exact: true });
-  await expect(page.locator('#chat-dashboard')).toContainText('3턴');
+  await expect(timeline(page).getByText(nextTurn.source_progress.title, { exact: true })).toBeVisible();
   await expect(endingCard.getByText(ending.ending, { exact: true })).toBeVisible();
-  await expect(endingCard.getByText('최종 신뢰도 58, 3턴', { exact: true })).toBeVisible();
+  await expect(endingCard.getByText('최종 신뢰도 58', { exact: true })).toBeVisible();
   await expect(actionInput(page)).toBeDisabled();
   await expect(send(page)).toBeDisabled();
   await expect(page.getByRole('button', { name: nextTurn.choices[0], exact: true })).toHaveCount(0);
@@ -191,13 +194,13 @@ test('턴의 연결 실패 후 같은 행동을 로그에 한 번만 남기고 �
   await retry(page).click();
   try {
     await expect.poll(() => attempts.length).toBe(2);
-    await expect(page.locator('#chat-dashboard')).toContainText('1턴');
+    await expect(timeline(page).getByText(opening.source_progress.title, { exact: true })).toBeVisible();
     await expect(trust(page)).toHaveAttribute('aria-valuenow', '50');
   } finally {
     finishRetry();
   }
   await expect(page.getByText(nextTurn.narrative, { exact: true })).toBeVisible();
-  await expect(page.locator('#chat-dashboard')).toContainText('3턴');
+  await expect(timeline(page).getByText(nextTurn.source_progress.title, { exact: true })).toBeVisible();
   await expect(actionInput(page)).toBeEditable();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(loggedAction).toHaveCount(1);
@@ -339,13 +342,13 @@ test.describe('상태 보고서', () => {
       await expect(panel).toContainText('광기 점수 미정');
       await expect(panel.locator('blockquote')).toBeEmpty();
       const names = { moderate: '온건', radical: '급진', madness: '광기' };
-      for (const [index, [latest, score, kind, reaction]] of sequence.entries()) {
+      for (const [latest, score, kind, reaction] of sequence) {
         if (mobile) await toggle.press('Enter');
         await actionInput(page).fill('상황을 살핀다');
         await send(page).click();
         await expect(actionInput(page)).toBeEditable();
         if (mobile) await toggle.click();
-        await expect(panel).toContainText(`${index + 2}턴`);
+        await expect(panel).not.toContainText(/상태 보고서\s+\d+턴/);
         await expect(panel).toContainText('이번 판정 ' + (latest ? names[latest] : '미정'));
         await expect(panel).toContainText('광기 점수 ' + (score === null ? '미정' : score + '점'));
         await expect(panel).toContainText('유형 ' + (kind ?? '미정'));
@@ -358,7 +361,7 @@ test.describe('상태 보고서', () => {
       }
       await resize(!mobile);
       await resize(mobile);
-      await expect(panel).toContainText('7턴');
+      await expect(panel.locator('blockquote')).toHaveText(sequence[sequence.length - 1][3] ?? '');
       expect([starts, turns]).toEqual([1, sequence.length]);
     });
   }
@@ -374,10 +377,10 @@ test('FE-11 다른 회차와 중복 턴 응답은 반영하지 않는다', async
   await send(page).click();
   for (let i = 0; i < 2; i++) {
     await expect(retry(page)).toBeVisible();
-    await expect(page.locator('#chat-dashboard')).toContainText('1턴');
+    await expect(timeline(page).getByText(opening.source_progress.title, { exact: true })).toBeVisible();
     await retry(page).click();
   }
-  await expect(page.locator('#chat-dashboard')).toContainText('2턴');
+  await expect(timeline(page).getByText(nextTurn.source_progress.title, { exact: true })).toBeVisible();
 });
 
 test('FE-14 모의 챕터는 기존 보고서를 유지한다', async ({ page }) => {
@@ -470,6 +473,7 @@ test('저장된 이력과 장면을 복원하고 진행한 뒤 새 게임을 명
       turn: nextTurn.turn,
       narrative: nextTurn.narrative,
       current_trust: nextTurn.current_trust,
+      source_progress: nextTurn.source_progress,
       stats: nextTurn.stats,
       report: nextTurn.report,
       scene_id: nextTurn.scene_id,
@@ -510,11 +514,14 @@ test('저장된 이력과 장면을 복원하고 진행한 뒤 새 게임을 명
   await expect(log.getByText(opening.choices[0], { exact: true })).toBeVisible();
   await expect(log.getByText(nextTurn.narrative, { exact: true })).toBeVisible();
   await expect(log.getByText('신뢰도가 8 상승했습니다.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('progressbar', { name: '턴 진행도' })).toHaveAttribute('value', '2');
-  await expect(page.getByRole('progressbar', { name: '턴 진행도' })).toHaveAttribute('max', '42');
+  const savedTimeline = timeline(page);
+  await expect(savedTimeline.getByText(saved.session.source_progress.title, { exact: true })).toBeVisible();
+  const nodes = savedTimeline.locator('[data-source-state]');
+  await expect(nodes).toHaveCount(saved.session.source_progress.total);
+  await expect(nodes.nth(saved.session.source_progress.sequence - 1)).toHaveAttribute('aria-current', 'step');
   await expect(page.getByRole('img', { name: '장면 이미지' })).toHaveAttribute('src', imagePath);
   await expect(page.getByRole('img', { name: '장면 이미지' })).toHaveJSProperty('naturalWidth', 1);
-  await expect(page.getByRole('button', { name: '저장됨' })).toBeDisabled();
+  await expect(savedTimeline.getByRole('button', { name: '저장됨' })).toBeDisabled();
   await expect(trust(page)).toHaveAttribute('aria-valuenow', '58');
   expect(starts).toBe(0);
   await page.getByRole('button', { name: nextTurn.choices[0], exact: true }).click();
