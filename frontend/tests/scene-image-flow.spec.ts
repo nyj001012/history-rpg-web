@@ -22,7 +22,8 @@ const ready = (id: string, entry_turn: number) => ({ status: 'ready', entry_turn
 const loaded = (page: Page, id: string, turn: number) => page.locator(`img[src="${imagePath(id, turn)}"]`);
 const fallbackCard = (page: Page) => page.getByRole('region', { name: '장면 이미지 대체 카드' });
 const generationStatus = (page: Page) => page.getByRole('status').filter({ hasText: /생성/ });
-const preparationStatus = (page: Page) => page.locator('.chat-game-status').filter({ hasText: '장면과 이야기를 준비하고 있습니다.' });
+const loadingCard = (page: Page) => page.getByRole('status').and(page.locator('.chat-loading-card'));
+const chatLoadingCard = (page: Page) => page.getByRole('log').getByRole('status').and(page.locator('.chat-loading-card:last-child'));
 const actionInput = (page: Page) => page.getByRole('textbox', { name: '당신의 행동' });
 
 const initial = {
@@ -43,8 +44,12 @@ async function serveImage(page: Page, id: string, turn: number) {
 }
 
 async function expectSceneWaiting(page: Page, narrative: string, choice: string) {
-  await expect(preparationStatus(page)).toBeVisible();
-  await expect(page.getByRole('log').getByRole('status')).toHaveCount(0);
+  const card = chatLoadingCard(page);
+  const message = '장면과 이야기를 준비하고 있습니다.';
+  await expect(card).toBeVisible();
+  await expect(card).toHaveText(message);
+  await expect(card.locator('.chat-loading-spinner')).toBeVisible();
+  await expect(page.getByText(message, { exact: true })).toHaveCount(1);
   await expect(page.getByText(narrative, { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: choice, exact: true })).toHaveCount(0);
   await expect(actionInput(page)).toBeDisabled();
@@ -55,7 +60,7 @@ async function expectSceneRevealed(page: Page, bubble: string, narrative: string
   await expect(followingMessage).toBeVisible();
   await expect(page.getByRole('button', { name: choice, exact: true })).toBeEnabled();
   await expect(actionInput(page)).toBeEditable();
-  await expect(preparationStatus(page)).toHaveCount(0);
+  await expect(loadingCard(page)).toHaveCount(0);
 }
 
 const imageBubble = (turn: number) => `:has(img[src="${imagePath(sessionId, turn)}"])`;
@@ -78,6 +83,37 @@ for (const { status, detail } of [
     await expect(page.getByRole('alert')).toContainText(detail);
   });
 }
+
+test('FE-128 저장 조회와 게임 시작 대기에 로딩 카드를 표시한다', async ({ page }) => {
+  let releaseLoad = () => {};
+  let releaseStart = () => {};
+  const load = new Promise<void>(resolve => { releaseLoad = resolve; });
+  const start = new Promise<void>(resolve => { releaseStart = resolve; });
+  await page.route(`**/api/game/chapters/${chapterId}/savepoint`, async route => {
+    await load;
+    await route.fulfill({ json: { status: 'no_save' } });
+  });
+  await page.route('**/api/game/start', async route => {
+    await start;
+    await route.fulfill({ json: initial });
+  });
+
+  try {
+    await page.goto(chapterPath);
+    await expect(loadingCard(page)).toHaveText('저장된 게임을 불러오는 중입니다.');
+    releaseLoad();
+    await expect(loadingCard(page)).toHaveCount(0);
+
+    await confirmPersona(page);
+    await expect(loadingCard(page)).toHaveText('첫 장면을 준비하고 있습니다.');
+    releaseStart();
+
+    await expectSceneRevealed(page, fallbackBubble, openingNarrative, openingChoice);
+  } finally {
+    releaseLoad();
+    releaseStart();
+  }
+});
 
 test('FE-126 첫 장면 준비가 끝나면 이미지와 서사 및 선택지를 함께 표시한다', async ({ page }) => {
   await page.clock.install();
@@ -119,19 +155,40 @@ test('FE-126 모바일에서 새 장면은 일치하는 결과를 기다리고 �
       },
     });
   });
-  await page.route('**/api/game/turn', (route) => route.fulfill({
-    json: {
-      ...initial, turn: 2, scene_id: 2, narrative: nextNarrative, choices: [nextChoice],
-      asset_key: 'ch1_revolution_scene_02', tendency: 'moderate', trust_delta: 0, ending: null,
-      scene_entry_turn: 2, scene_image: pending(2),
-    },
-  }));
+  let releaseTurn = () => {};
+  const turn = new Promise<void>(resolve => { releaseTurn = resolve; });
+  await page.route('**/api/game/turn', async (route) => {
+    await turn;
+    await route.fulfill({
+      json: {
+        ...initial, turn: 2, scene_id: 2, narrative: nextNarrative, choices: [nextChoice],
+        asset_key: 'ch1_revolution_scene_02', tendency: 'moderate', trust_delta: 0, ending: null,
+        scene_entry_turn: 2, scene_image: pending(2),
+      },
+    });
+  });
   await serveImage(page, sessionId, 1);
   await serveImage(page, sessionId, 2);
   await startGame(page, { scene_entry_turn: 1, scene_image: ready(sessionId, 1) });
   await expectSceneRevealed(page, imageBubble(1), openingNarrative, openingChoice);
 
-  await page.getByRole('button', { name: openingChoice, exact: true }).click();
+  try {
+    await page.getByRole('button', { name: openingChoice, exact: true }).click();
+    const card = chatLoadingCard(page);
+    const message = '턴 응답을 기다리는 중입니다.';
+    await expect(card).toHaveText(message);
+    await expect(page.getByText(message, { exact: true })).toHaveCount(1);
+    const spinner = card.locator('.chat-loading-spinner');
+    await expect(spinner).toBeInViewport();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(spinner).toHaveCSS('animation-iteration-count', 'infinite');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(spinner).toHaveCSS('animation-name', 'none');
+    await expect(page.getByText(nextNarrative, { exact: true })).toHaveCount(0);
+  } finally {
+    releaseTurn();
+  }
+
   await expectSceneWaiting(page, nextNarrative, nextChoice);
   await expect(page.getByRole('log').getByText(openingChoice, { exact: true })).toBeVisible();
   await expect(loaded(page, sessionId, 1)).toBeVisible();
@@ -303,7 +360,7 @@ test('FE-126 같은 장면 진입 번호를 받은 턴은 서사를 바로 표�
   await expect(page.getByText(nextNarrative, { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: nextChoice, exact: true })).toBeEnabled();
   await expect(page.getByRole('log').getByRole('img', { name: '장면 이미지' })).toHaveCount(1);
-  await expect(preparationStatus(page)).toHaveCount(0);
+  await expect(loadingCard(page)).toHaveCount(0);
   await expect(fallbackCard(page)).toHaveCount(0);
   await page.clock.runFor(4_500);
   expect(reads).toBe(1);
