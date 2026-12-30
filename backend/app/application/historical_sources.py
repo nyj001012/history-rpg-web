@@ -8,6 +8,7 @@ from ..domain.documents import HistoricalSourceDocument
 class HistoricalSourceWindow:
     sources: tuple[HistoricalSourceDocument, ...] = ()
     focus: HistoricalSourceDocument | None = None
+    total: int = 0
 
 
 def source_stage(source: HistoricalSourceDocument) -> NarrativeStage | None:

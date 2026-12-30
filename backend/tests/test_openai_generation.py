@@ -349,6 +349,13 @@ def test_be11_openapi_matches_merged_baseline():
         max_turn = schema["properties"].pop("max_turn")
         assert (max_turn["type"], max_turn["exclusiveMinimum"]) == ("integer", 0)
         schema["required"].remove("max_turn")
+        assert schema["properties"].pop("source_progress")["anyOf"]
+        if "source_progress" in schema.get("required", []):
+            schema["required"].remove("source_progress")
+    assert schemas["ResumedSession"]["properties"].pop("source_progress")["anyOf"]
+    if "source_progress" in schemas["ResumedSession"].get("required", []):
+        schemas["ResumedSession"]["required"].remove("source_progress")
+    del schemas["SourceProgress"]
     turn = schemas["TurnResponse"]["properties"]["turn"]
     assert turn["minimum"] == 2 and "maximum" not in turn
     turn["maximum"] = 20.0

@@ -15,7 +15,10 @@ TURN = '/api/game/turn'
 
 
 def original_game_fields(response):
-    additions = {'max_turn', 'scene_entry_turn', 'scene_image', 'ending_scene_entry_turn', 'save'}
+    additions = {
+        'max_turn', 'scene_entry_turn', 'scene_image', 'ending_scene_entry_turn', 'save',
+        'source_progress',
+    }
     return {key: value for key, value in response.items() if key not in additions}
 
 

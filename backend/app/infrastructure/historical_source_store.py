@@ -72,7 +72,7 @@ class HistoricalSourceStore:
         rows = await cursor.to_list(length=limit)
         sources = tuple(HistoricalSourceDocument.model_validate(row) for row in rows)
         index = center - offset
-        return HistoricalSourceWindow(sources, sources[index] if index < len(sources) else None)
+        return HistoricalSourceWindow(sources, sources[index] if index < len(sources) else None, count)
 
 
 def _window_positions(
@@ -97,7 +97,7 @@ def _source_window(
     if not sources:
         return HistoricalSourceWindow()
     center, offset = _window_positions(turn, max_turn, len(sources), limit, chapter_id)
-    return HistoricalSourceWindow(sources[offset:offset + limit], sources[center])
+    return HistoricalSourceWindow(sources[offset:offset + limit], sources[center], len(sources))
 
 
 @cache

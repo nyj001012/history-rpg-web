@@ -5,15 +5,17 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field, ValidationError
 from pymongo.errors import PyMongoError
 
+from .application.historical_sources import HistoricalSourceWindow
 from .application.scene_image_service import SceneImageService
 from .domain.chapter.constants import CHAPTERS
 from .domain.documents.scene_images import SceneImageKeyDocument
 from .domain.session.game_session import GameSession, TurnRecord
 from .domain.session.status_report import PlayerStatusReport
+from .infrastructure.historical_source_store import turn_sources
 from .scene_image_routes import GUEST_COOKIE
 from .schemas.common import Choices, GameModel, NonEmptyText, SceneId
 from .schemas.persona import Persona, PlayerStats, Score
-from .schemas.responses import Error
+from .schemas.responses import Error, SourceProgress
 from .schemas.scene_images import SceneEntryTurn, SceneImageFallback, SceneImageStatus
 
 
@@ -43,6 +45,7 @@ class ResumedSession(GameModel):
     persona: Persona
     stats: PlayerStats
     report: PlayerStatusReport
+    source_progress: SourceProgress | None = None
     scene_entry_turn: SceneEntryTurn | None
     scene_image: SceneImageStatus | None
 
@@ -98,8 +101,17 @@ async def _scene_image(
     return state.scene_image if state is not None else None
 
 
+def _source_progress(window: HistoricalSourceWindow) -> SourceProgress | None:
+    if window.focus is None or window.total <= 0:
+        return None
+    return SourceProgress(
+        sequence=window.focus.sequence, total=window.total, title=window.focus.title,
+    )
+
+
 def _loaded_game(
     session: GameSession, records: list[TurnRecord], image: SceneImageStatus | None,
+    source_progress: SourceProgress | None = None,
 ) -> SavedGameLoaded:
     history = _resume_history(session, records)
     latest = records[-1].response if records else session.first_scene
@@ -113,7 +125,8 @@ def _loaded_game(
             turn=session.turn, max_turn=session.max_turn, scene_id=session.scene_id,
             asset_key=latest.asset_key, narrative=latest.narrative, choices=latest.choices,
             current_trust=session.current_trust, persona=session.persona, stats=session.stats,
-            report=report, scene_entry_turn=session.scene_entry_turn, scene_image=image,
+            report=report, source_progress=source_progress,
+            scene_entry_turn=session.scene_entry_turn, scene_image=image,
         ),
         history=history,
     )
@@ -142,7 +155,11 @@ async def resume_chapter(chapter_id: str, request: Request, response: Response) 
             return NoSavedGame()
         session, records = result
         image = await _scene_image(service, owner_id, session)
-        return _loaded_game(session, records, image)
+        source_window = await turn_sources(
+            request.app.state.historical_sources, session.chapter, session.turn,
+            max_turn=session.max_turn,
+        )
+        return _loaded_game(session, records, image, _source_progress(source_window))
     except (PyMongoError, ValueError, KeyError, TypeError):
         _LOGGER.warning("저장된 회차 불러오기 실패")
         raise HTTPException(503, detail="resume_unavailable", headers=_PRIVATE) from None
