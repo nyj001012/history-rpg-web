@@ -62,6 +62,7 @@ export type ResumedSession = GameResponse & {
   max_turn: number;
   scene_entry_turn: number | null;
   scene_image: SceneImageStatus | null;
+  scene_images: SceneImageStatus[];
 };
 
 type ResumeResponse =
@@ -73,7 +74,26 @@ type WireGameResponse<Body extends GameResponse> =
 
 type WireResumeResponse =
   | { status: 'no_save' }
-  | { status: 'loaded'; saved_turn: number; session: WireGameResponse<ResumedSession>; history: ResumeHistoryEntry[] };
+  | { status: 'loaded'; saved_turn: number; session: Omit<WireGameResponse<ResumedSession>, 'scene_images'> & { scene_images?: unknown }; history: ResumeHistoryEntry[] };
+
+function parseSceneImages(value: unknown): SceneImageStatus[] {
+  if (!Array.isArray(value)) return [];
+  const images: SceneImageStatus[] = [];
+  const turns = new Set<number>();
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null) continue;
+    const { entry_turn: entryTurn, status, image_url: imageUrl, reason } = item as Record<string, unknown>;
+    if (typeof entryTurn !== 'number' || !Number.isSafeInteger(entryTurn) || entryTurn < 1 || turns.has(entryTurn)) continue;
+    if (status === 'pending') images.push({ entry_turn: entryTurn, status });
+    else if (status === 'ready' && typeof imageUrl === 'string' && imageUrl.trim()) {
+      images.push({ entry_turn: entryTurn, status, image_url: imageUrl });
+    } else if (status === 'fallback' && typeof reason === 'string' && reason.trim()) {
+      images.push({ entry_turn: entryTurn, status, reason });
+    } else continue;
+    turns.add(entryTurn);
+  }
+  return images.sort((first, second) => first.entry_turn - second.entry_turn);
+}
 
 function parseSourceProgress(value: unknown): SourceProgress | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -151,7 +171,11 @@ export async function loadSavepoint(chapterId: string, signal?: AbortSignal): Pr
         session.turn === savedTurn && savedTurn > 0 &&
         session.report?.stats && Array.isArray(session.report.persona) &&
         Array.isArray(session.choices) && Array.isArray(history) && history.length === savedTurn) {
-      return { ...result, session: { ...session, source_progress: parseSourceProgress(session.source_progress) } };
+      return { ...result, session: {
+        ...session,
+        scene_images: parseSceneImages(session.scene_images),
+        source_progress: parseSourceProgress(session.source_progress),
+      } };
     }
   }
   throw new GameApiError('저장된 게임의 응답을 읽을 수 없습니다.');

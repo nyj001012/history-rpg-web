@@ -672,10 +672,17 @@ async function settleScene<T extends StartResponse | TurnResponse | ResumedSessi
 }
 
 function restoreHistory(history: ResumeHistoryEntry[], setting: string, session: ResumedSession): ChatEntry[] {
+  const images = new Map(session.scene_images.map(image => [image.entry_turn, image]));
+  const currentTurn = session.scene_entry_turn ?? history[0]?.turn;
   return history.flatMap((entry, index): ChatEntry[] => {
     const entries: ChatEntry[] = [];
     if (entry.player_input !== null) entries.push({ kind: 'player', text: entry.player_input });
-    if (entry.turn === (session.scene_entry_turn ?? history[0]?.turn)) entries.push(sceneEntry(session));
+    const image = images.get(entry.turn);
+    if (entry.turn === currentTurn && (session.scene_image?.entry_turn === currentTurn || !image)) {
+      entries.push(sceneEntry(session));
+    } else if (image) {
+      entries.push({ kind: 'scene', sessionId: session.session_id, entryTurn: entry.turn, image });
+    }
     entries.push(index === 0
       ? { kind: 'opening', setting, text: entry.narrative }
       : { kind: 'narrative', text: entry.narrative });
