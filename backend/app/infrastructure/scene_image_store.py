@@ -222,6 +222,17 @@ class SceneImageStore:
         job = ((row or {}).get("scene_images") or {}).get("jobs", {}).get(entry)
         return SceneImageJobDocument.model_validate(job) if job is not None else None
 
+    async def list_scene_images(
+        self, owner_id: str, session_id: str
+    ) -> list[SceneImageJobDocument]:
+        row = await self._playthroughs.find_one(
+            {"user_id": owner_id, "playthrough_id": session_id},
+            {"scene_images.jobs": 1},
+        )
+        jobs = ((row or {}).get("scene_images") or {}).get("jobs") or {}
+        result = [SceneImageJobDocument.model_validate(job) for job in jobs.values()]
+        return sorted(result, key=lambda job: job.key.entry_turn)
+
     async def find_ready(self, owner_id: str, input_hash: str) -> StoredImageRef | None:
         row = await self._images.find_one(
             {"owner_id": owner_id, "input_hash": input_hash}, _IMAGE_METADATA

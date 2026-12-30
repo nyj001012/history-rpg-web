@@ -26,6 +26,7 @@ from ..schemas.scene_images import (
     EndingArchiveResponse,
     SceneImageFallback,
     SceneImageState,
+    SceneImageStatus,
     scene_image_status,
 )
 
@@ -158,6 +159,10 @@ class SceneImageService:
     ) -> SceneImageState | None:
         job = await self.store.get_scene_image(owner_id, key)
         return SceneImageState(session_id=key.session_id, scene_image=scene_image_status(job)) if job else None
+
+    async def list_scene_statuses(self, owner_id: str, session_id: str) -> list[SceneImageStatus]:
+        jobs = await self.store.list_scene_images(owner_id, session_id)
+        return [scene_image_status(job) for job in jobs]
 
     async def read_scene_content(
         self, owner_id: str, key: SceneImageKeyDocument
