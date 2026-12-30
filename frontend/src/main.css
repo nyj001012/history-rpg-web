@@ -1094,6 +1094,34 @@
   flex: 0 0 auto;
 }
 
+.chat-inline-scene {
+  align-self: flex-start;
+  width: min(100%, 25rem);
+  margin-bottom: -12px;
+  padding: 6px;
+  border: 1px solid #bca989;
+  border-radius: 10px 10px 10px 2px;
+  background: #e8dcc6;
+  box-shadow: 0 2px 5px #57452b1a;
+}
+
+.chat-log .chat-inline-scene .chat-scene {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 5px;
+}
+
+.chat-log .chat-inline-scene .chat-scene-fallback {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: #d9cbb3;
+  color: #5b4b38;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
 .chat-date-marker {
   display: flex;
   align-items: center;
@@ -1669,6 +1697,10 @@
     border-inline: 0;
   }
 
+  .chat-play:has(> .report-toggle) {
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+
   .chat-help {
     display: none;
   }
@@ -1715,6 +1747,10 @@
 
   .chapter-chat:has(.chat-dashboard[data-open="true"]) :is(.chat-log, .chat-composer, .chat-scene-wrap, .chat-source-progress) {
     visibility: hidden;
+  }
+
+  .chapter-chat.has-persona:has(.chat-dashboard[data-open="true"]) .chat-source-progress {
+    display: none;
   }
 }
 
@@ -2338,6 +2374,8 @@
 
 @media (max-width: 767px) {
   .report-toggle {
+    position: relative;
+    z-index: 4;
     grid-auto-flow: column;
     justify-content: center;
     align-items: center;
@@ -2348,6 +2386,7 @@
     color: var(--archive-red);
     font-weight: 700;
     border-bottom: 1px solid var(--chat-line);
+    background: var(--archive-paper);
   }
 
   .has-persona .chat-dashboard { width: calc(100% - var(--game-bookmark-rail)); }
