@@ -48,7 +48,8 @@ async function expectSceneWaiting(page: Page, narrative: string, choice: string)
   const message = '장면과 이야기를 준비하고 있습니다.';
   await expect(card).toBeVisible();
   await expect(card).toHaveText(message);
-  await expect(card.locator('.chat-loading-spinner')).toBeVisible();
+  await expect(card.locator('.chat-loading-dot')).toHaveCount(3);
+  await expect(card.locator('.chat-loading-dot').first()).toBeVisible();
   await expect(page.getByText(message, { exact: true })).toHaveCount(1);
   await expect(page.getByText(narrative, { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: choice, exact: true })).toHaveCount(0);
@@ -178,12 +179,13 @@ test('FE-126 모바일에서 새 장면은 일치하는 결과를 기다리고 �
     const message = '턴 응답을 기다리는 중입니다.';
     await expect(card).toHaveText(message);
     await expect(page.getByText(message, { exact: true })).toHaveCount(1);
-    const spinner = card.locator('.chat-loading-spinner');
-    await expect(spinner).toBeInViewport();
+    const dot = card.locator('.chat-loading-dot').first();
+    await expect(card.locator('.chat-loading-dot')).toHaveCount(3);
+    await expect(dot).toBeInViewport();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await expect(spinner).toHaveCSS('animation-iteration-count', 'infinite');
+    await expect(dot).toHaveCSS('animation-iteration-count', 'infinite');
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await expect(spinner).toHaveCSS('animation-name', 'none');
+    await expect(dot).toHaveCSS('animation-name', 'none');
     await expect(page.getByText(nextNarrative, { exact: true })).toHaveCount(0);
   } finally {
     releaseTurn();

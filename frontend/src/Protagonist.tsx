@@ -10,9 +10,13 @@ type SetupProps = {
 
 export function ChatLoadingCard({ message }: { message: string }) {
   return (
-    <div className="chat-loading-card" role="status">
-      <span className="chat-loading-spinner" aria-hidden="true" />
-      <span>{message}</span>
+    <div className="chat-loading-card" role="status" aria-label={message}>
+      <span className="chat-loading-dots" aria-hidden="true">
+        <span className="chat-loading-dot" />
+        <span className="chat-loading-dot" />
+        <span className="chat-loading-dot" />
+      </span>
+      <span className="sr-only">{message}</span>
     </div>
   );
 }
