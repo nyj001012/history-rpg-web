@@ -8,6 +8,19 @@ type SetupProps = {
   onStart: (text: string | null) => void;
 };
 
+export function ChatLoadingCard({ message }: { message: string }) {
+  return (
+    <div className="chat-loading-card" role="status" aria-label={message}>
+      <span className="chat-loading-dots" aria-hidden="true">
+        <span className="chat-loading-dot" />
+        <span className="chat-loading-dot" />
+        <span className="chat-loading-dot" />
+      </span>
+      <span className="sr-only">{message}</span>
+    </div>
+  );
+}
+
 export function PersonaSetup({ pending, error, onStart }: SetupProps) {
   const [draft, setDraft] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -38,7 +51,7 @@ export function PersonaSetup({ pending, error, onStart }: SetupProps) {
           }}
           onChange={(event) => setDraft(event.target.value)} />
         {tooLong && <p role="alert">300자 이내로 입력하세요.</p>}
-        {pending && <p role="status">첫 장면을 준비하고 있습니다.</p>}
+        {pending && <ChatLoadingCard message="첫 장면을 준비하고 있습니다." />}
         {error && <p role="alert">{error}</p>}
       </form>
       <dialog ref={dialog} className="chat-dialog persona-confirm" aria-labelledby="persona-question"

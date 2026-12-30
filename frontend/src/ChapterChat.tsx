@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, useAnimationControls } from 'framer-motion';
 import { SceneImageCard } from './SceneImageCard';
-import { PersonaSetup } from './Protagonist';
+import { ChatLoadingCard, PersonaSetup } from './Protagonist';
 import { GameApiError, loadSavepoint, saveGame, startGame, submitTurn, type PlayerStatusReport, type ResumedSession, type ResumeHistoryEntry, type SceneImageStatus, type SourceProgress, type StartResponse, type TurnResponse } from './api/gameApi';
 import { GameHeader, ReportIcon, useGameTextSize } from './EndingArchive.tsx';
 
@@ -607,6 +607,11 @@ type BackendGame = {
   failure: { message: string; action: string | null } | null;
 };
 
+const turnLoadingMessages: Partial<Record<BackendGame['phase'], string>> = {
+  submitting: '턴 응답을 기다리는 중입니다.',
+  'waiting-image': '장면과 이야기를 준비하고 있습니다.',
+};
+
 const startingGame: BackendGame = { session: null, log: [], phase: 'setup', failure: null };
 
 function gameErrorMessage(error: unknown) {
@@ -918,6 +923,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
   const log = usesBackend ? game.log : conversation.log;
   const trust = usesBackend ? game.session?.current_trust ?? null : conversation.trust;
   const suggestions = usesBackend ? (game.phase === 'waiting-image' ? [] : game.session?.choices ?? []) : scenario?.suggestions ?? [];
+  const loadingMessage = usesBackend ? turnLoadingMessages[game.phase] : undefined;
   const draftAction = draft.trim();
   const inputDisabled = usesBackend && (!game.session || game.ending !== null || game.phase === 'waiting-image');
   const inputTooLong = usesBackend && [...draftAction].length > maxPlayerInputLength;
@@ -975,7 +981,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
     const element = logRef.current;
     const hasPlayerAction = usesBackend ? log.some((entry) => entry.kind === 'player') : turnCount > 0;
     if (hasPlayerAction && followLog.current && element) element.scrollTop = element.scrollHeight;
-  }, [log, turnCount, usesBackend]);
+  }, [game.phase, log, turnCount, usesBackend]);
 
   useEffect(() => {
     const element = dialogRef.current;
@@ -1082,7 +1088,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
   if (!scenario) return null;
   if (usesBackend && !game.session) {
     if (game.phase === 'loading') {
-      return <main className="chapter-chat"><p className="chat-game-status" role="status">저장된 게임을 불러오는 중입니다.</p></main>;
+      return <main className="chapter-chat"><ChatLoadingCard message="저장된 게임을 불러오는 중입니다." /></main>;
     }
     if (game.phase === 'load-error') {
       return (
@@ -1161,12 +1167,11 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
               <button className="chat-game-button" type="button" onClick={restartBackendGame}>처음부터 다시 시작</button>
             </section>
           )}
+          {loadingMessage && <ChatLoadingCard message={loadingMessage} />}
         </div>
 
         <form className="chat-composer" onSubmit={submitAction}>
           {game.saveNotice && <p className="chat-game-status" role="status">{game.saveNotice}</p>}
-          {usesBackend && game.phase === 'submitting' && <p className="chat-game-status" role="status">턴 응답을 기다리는 중입니다.</p>}
-          {usesBackend && game.phase === 'waiting-image' && <p className="chat-game-status" role="status">장면과 이야기를 준비하고 있습니다.</p>}
           {game.failure && (
             <div className="chat-game-error">
               <p role="alert">{game.failure.action === null ? '게임을 시작하지 못했습니다.' : '행동을 처리하지 못했습니다.'} {game.failure.message}</p>
