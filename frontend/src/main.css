@@ -1854,9 +1854,9 @@
   position: fixed;
   z-index: 10;
   inset: 50% 0 auto auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  display: grid;
+  grid-auto-rows: 1fr;
+  justify-items: end;
   gap: 6px;
   max-height: 100dvh;
   overflow: auto;
@@ -1931,7 +1931,7 @@
 
 .game-header-tab[aria-current="page"] {
   min-width: 48px;
-  box-shadow: 0 3px 0 #39241950, inset 0 0 0 2px #f4d39e30;
+  box-shadow: 0 2px 0 #39241936, inset 0 0 0 2px #f4d39e30;
 }
 
 .game-header :is(button, select, input):focus-visible,
