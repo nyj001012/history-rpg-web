@@ -343,6 +343,57 @@ test('FE-02 엔딩 조회 실패와 빈 목록을 구분한다', async ({ page }
   await expect(page.getByText(/엔딩.*(불러올 수 없|불러오지 못|조회.*실패)/)).toHaveCount(0);
 });
 
+test('엔딩 기록실은 있는 에필로그와 역사 비교만 표시한다', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const record = (id: string, title: string) => ({
+    session_id: id,
+    chapter_id: chapterId,
+    ending_code: id,
+    ending_title: title,
+    ended_at: '2026-12-15T00:00:00Z',
+    scene_image: null,
+  });
+  const complete = {
+    ...record('complete', '협약의 아침'),
+    epilogue: '협상단은 해가 뜨자 광장으로 돌아왔다.',
+    real_history_diff: '실제 역사에서는 봉건적 특권이 폐지됐다.',
+  };
+  const historyOnly = {
+    ...record('history-only', '의회의 서명'),
+    epilogue: null,
+    real_history_diff: '당시 국민의회는 권리 선언을 채택했다.',
+  };
+  const epilogueOnly = {
+    ...record('epilogue-only', '광장의 서신'),
+    epilogue: '대표들은 각자의 마을로 소식을 보냈다.',
+    real_history_diff: '  ',
+  };
+  const older = record('older', '오래된 기록');
+  await page.route('**/api/game/endings', route => route.fulfill({
+    json: { items: [complete, historyOnly, epilogueOnly, older] },
+  }));
+
+  await page.goto(archivePath);
+  const card = (title: string) => page.getByRole('article', { name: title });
+  await expect(card(complete.ending_title).getByRole('heading', { name: '에필로그' })).toBeVisible();
+  await expect(card(complete.ending_title).getByText(complete.epilogue)).toBeVisible();
+  await expect(card(complete.ending_title).getByRole('heading', { name: '실제 역사와의 비교' })).toBeVisible();
+  await expect(card(complete.ending_title).getByText(complete.real_history_diff)).toBeVisible();
+
+  const historyCard = card(historyOnly.ending_title);
+  await expect(historyCard.getByText(historyOnly.real_history_diff)).toBeVisible();
+  await expect(historyCard.getByRole('heading', { name: '에필로그' })).toHaveCount(0);
+
+  const epilogueCard = card(epilogueOnly.ending_title);
+  await expect(epilogueCard.getByText(epilogueOnly.epilogue)).toBeVisible();
+  await expect(epilogueCard.getByRole('heading', { name: '실제 역사와의 비교' })).toHaveCount(0);
+
+  const olderCard = card(older.ending_title);
+  await expect(olderCard).toBeVisible();
+  await expect(olderCard.getByRole('heading')).toHaveText([older.ending_title]);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('FE-02 대기 엔딩만 갱신하고 다시 열면 저장된 장면을 표시한다', async ({ page }) => {
   await page.clock.install();
   const pendingId = 'archive-pending';
