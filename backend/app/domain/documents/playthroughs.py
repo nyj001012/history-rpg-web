@@ -4,6 +4,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 from .play_logs import PlayLogDocument
+from .progress_saves import StageSummaryDocument
 from .scene_images import PlaythroughSceneImagesDocument
 
 
@@ -20,6 +21,7 @@ class PlaythroughDocument(BaseModel):
     run_order: int | None = Field(default=None, ge=1)
     saved_turn: int | None = Field(default=None, ge=1)
     turn_history: list[PlayLogDocument] | None = None
+    stage_summaries: list[StageSummaryDocument] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_finished_at(self) -> Self:
