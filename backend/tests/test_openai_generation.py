@@ -368,6 +368,16 @@ def test_be11_openapi_matches_merged_baseline():
     turn = schemas["TurnResponse"]["properties"]["turn"]
     assert turn["minimum"] == 2 and "maximum" not in turn
     turn["maximum"] = 20.0
+    turn_detail = schemas["TurnResponse"]["properties"].pop("ending_detail")
+    assert {"$ref": "#/components/schemas/EndingDetail"} in turn_detail["anyOf"]
+    assert {"type": "null"} in turn_detail["anyOf"]
+    assert "ending_detail" not in schemas["TurnResponse"]["required"]
+    ending_fields = {"ending_title", "epilogue", "real_history_diff"}
+    detail = schemas.pop("EndingDetail")
+    assert set(detail["properties"]) == set(detail["required"]) == ending_fields
+    archive = schemas["EndingArchiveItem"]
+    assert {"type": "null"} in archive["properties"].pop("epilogue")["anyOf"]
+    assert "epilogue" not in archive["required"]
     schemas["EndingArchiveItem"]["required"].insert(4, "real_history_diff")
     for name in (
         "AutomaticSaveFailed", "AutomaticSaved", "EndingArchiveFailed", "EndingArchived",

@@ -17,7 +17,7 @@ TURN = '/api/game/turn'
 def original_game_fields(response):
     additions = {
         'max_turn', 'scene_entry_turn', 'scene_image', 'ending_scene_entry_turn', 'save',
-        'source_progress',
+        'source_progress', 'ending_detail',
     }
     return {key: value for key, value in response.items() if key not in additions}
 
@@ -241,7 +241,7 @@ def test_b09_be_07_terminal_precedence_at_turn_limit(terminal_kind):
 
     assert (terminal['turn'], terminal['max_turn']) == (42, 42)
     assert terminal['choices'] == []
-    assert terminal['ending'] == ('trust_depleted' if terminal_kind == 'depletion' else 'turn_limit_reached')
+    assert terminal['ending'] == ('trust_depleted' if terminal_kind == 'depletion' else 'ending_survivor')
     if terminal_kind == 'depletion':
         assert terminal['current_trust'] == 0
         assert terminal['trust_delta'] == -20
@@ -368,3 +368,45 @@ def test_optional_reaction_schema(reaction):
         body = turn(client, start(client)['session_id'])
     assert len(gm.calls) == 1 and 'npc_reaction' in gm.calls[0][0]
     assert body['report']['npc_reaction'] == ((reaction or '').strip() or None)
+
+
+@pytest.mark.parametrize("failure", ["unconfigured", "exception", "timeout", "invalid"])
+def test_ending_epilogue_falls_back_deterministically(failure, monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setitem(main.CHAPTERS, CHAPTER, replace(main.CHAPTERS[CHAPTER], max_turn=3))
+    monkeypatch.setenv("OPENAI_TIMEOUT_SECONDS", "0.01")
+    calls = []
+    summary = "시민들과 함께 의회에 청원했다."
+
+    async def summarize(*_):
+        return json.dumps({"summary": summary})
+
+    async def broken_epilogue(instruction, context):
+        calls.append(json.loads(context))
+        if failure == "timeout":
+            await asyncio.sleep(1)
+        if failure == "exception":
+            raise ConnectionError("provider failure")
+        return json.dumps({"ending_title": " ", "epilogue": "후일담", "real_history_diff": "실제 역사"})
+
+    expected = None
+    for _ in range(2):
+        gm = FakeGMTransport(decision(), decision())
+        with TestClient(main.create_app(
+            gm_transport=gm, stage_summary_transport=summarize,
+            ending_epilogue_transport=None if failure == "unconfigured" else broken_epilogue,
+        )) as client:
+            session_id = start(client)["session_id"]
+            assert turn(client, session_id)["ending_detail"] is None
+            terminal = turn(client, session_id)
+        assert terminal["ending"] == "ending_survivor"
+        detail = terminal["ending_detail"]
+        assert detail["ending_title"] == "격변을 건넌 사람"
+        assert summary in detail["epilogue"]
+        assert "실제 역사" in detail["real_history_diff"]
+        if expected is None:
+            expected = detail
+        assert detail == expected
+
+    assert len(calls) == (0 if failure == "unconfigured" else 2)
