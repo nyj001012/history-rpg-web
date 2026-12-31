@@ -1048,6 +1048,7 @@
 }
 
 .chat-log {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: clamp(19px, 3.4vh, 32px);
@@ -1092,6 +1093,7 @@
 }
 
 .chat-loading-card {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
