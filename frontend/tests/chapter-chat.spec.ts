@@ -4,6 +4,7 @@ import { confirmPersona } from './persona';
 
 const chapterPath = '/#play/french-revolution';
 const chapterId = 'ch1_revolution';
+const sceneImagePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
 const opening = {
   session_id: 'first-session',
   chapter_id: chapterId,
@@ -46,7 +47,10 @@ const trust = (page: Page) => page.getByRole('meter', { name: '신뢰도' });
 const retry = (page: Page) => page.getByRole('button', { name: '다시 시도', exact: true });
 const timeline = (page: Page) => page.getByRole('group', { name: '사료 진행', exact: true });
 
-test.use({ reducedMotion: 'reduce' });
+test.use({
+  reducedMotion: 'reduce',
+  launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] },
+});
 
 test.beforeEach(async ({ page }) => {
   await page.route(`**/api/game/chapters/${chapterId}/savepoint`, route => route.fulfill({ json: { status: 'no_save' } }));
@@ -503,7 +507,7 @@ test('저장된 이력과 장면을 복원하고 진행한 뒤 새 게임을 명
   });
   await page.route(`**${imagePath}`, route => route.fulfill({
     contentType: 'image/png',
-    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64'),
+    body: sceneImagePng,
   }));
   await page.route('**/api/game/start', route => {
     starts++;
@@ -545,4 +549,84 @@ test('저장된 이력과 장면을 복원하고 진행한 뒤 새 게임을 명
   await expect(page.getByText('새 회차가 시작됩니다.', { exact: true })).toBeVisible();
   expect(starts).toBe(1);
   expect(reads).toBe(1);
+});
+
+test.describe('챕터 대화 너비', () => {
+  for (const viewport of [
+    { width: 1280, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`행동 응답과 장면 이미지가 추가되어도 너비를 유지한다 (${viewport.width}px)`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const scenePath = '/api/game/sessions/first-session/scene-images/2';
+      const imagePath = `${scenePath}/content`;
+      const narrative = '대표가 시민들의 요구를 듣고 협상을 시작합니다. '.repeat(80).trim();
+      let releaseTurn!: () => void;
+      let releaseImage!: () => void;
+      const turnPending = new Promise<void>(resolve => { releaseTurn = resolve; });
+      const imagePending = new Promise<void>(resolve => { releaseImage = resolve; });
+
+      await page.route('**/api/game/start', route => route.fulfill({ json: opening }));
+      await page.route('**/api/game/turn', async route => {
+        await turnPending;
+        await route.fulfill({
+          json: {
+            ...nextTurn,
+            narrative,
+            scene_entry_turn: 2,
+            scene_image: { status: 'pending', entry_turn: 2 },
+          },
+        });
+      });
+      await page.route(`**${scenePath}`, async route => {
+        await imagePending;
+        await route.fulfill({
+          json: {
+            session_id: opening.session_id,
+            scene_image: { status: 'ready', entry_turn: 2, image_url: imagePath },
+          },
+        });
+      });
+      await page.route(`**${imagePath}`, route => route.fulfill({
+        contentType: 'image/png',
+        body: sceneImagePng,
+      }));
+
+      await page.goto(chapterPath);
+      await confirmPersona(page);
+      const log = page.getByRole('log', { name: '챕터 대화' });
+      const measure = () => log.evaluate(element => ({
+        width: element.getBoundingClientRect().width,
+        clientWidth: element.clientWidth,
+        overflowing: element.scrollHeight > element.clientHeight,
+      }));
+
+      await expect(log.getByText(opening.narrative, { exact: true })).toBeVisible();
+      const before = await measure();
+
+      await actionInput(page).fill('대표와 협상을 시작한다');
+      await send(page).click();
+      const submitting = log.getByRole('status', { name: '턴 응답을 기다리는 중입니다.' });
+      await expect(submitting.locator('.chat-loading-dot')).toHaveCount(3);
+      const duringTurn = await measure();
+
+      releaseTurn();
+      const waitingImage = log.getByRole('status', { name: '장면과 이야기를 준비하고 있습니다.' });
+      await expect(waitingImage.locator('.chat-loading-dot')).toHaveCount(3);
+      const duringImage = await measure();
+
+      releaseImage();
+      await expect(log.getByText(narrative, { exact: true })).toBeVisible();
+      await expect(log.getByRole('img', { name: '장면 이미지' })).toHaveJSProperty('naturalWidth', 1);
+      const after = await measure();
+
+      expect(after.overflowing).toBe(true);
+      const beforeOverflow = { width: after.width, clientWidth: after.clientWidth, overflowing: false };
+      expect({ before, duringTurn, duringImage }).toEqual({
+        before: beforeOverflow,
+        duringTurn: beforeOverflow,
+        duringImage: beforeOverflow,
+      });
+    });
+  }
 });
