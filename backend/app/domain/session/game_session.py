@@ -1,5 +1,5 @@
 from bisect import bisect_right
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import InitVar, dataclass, field
 
@@ -12,12 +12,36 @@ from ..chapter.config import ChapterConfig
 from ..chapter.story_arc import (
     NarrativeStage, REVOLUTION_CHAPTER_ID, REVOLUTION_MAX_TURN, source_position, stage_for_source,
 )
-from .constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
+from .constants import TRUST_DEPLETED
 from .exceptions import SessionEnded
 from .snapshot import HistoryEntry, SessionSnapshot, StageSummary
 from .status_report import PlayerStatusReport
 from .scene_assets import build_asset_key as build_asset_key
 from .scene_assets import resolve_asset_key
+
+
+_MADNESS_WEIGHTS = {"moderate": 0, "radical": 50, "madness": 100}
+
+
+def _completion_ending(
+    stats: PlayerStats, madness_score: int | None, tendencies: Counter[Tendency],
+) -> str:
+    madness = tendencies["madness"]
+    radical = tendencies["radical"]
+    moderate = tendencies["moderate"]
+    if (madness_score or 0) >= 65 or (
+        madness > 0 and (madness > max(radical, moderate) or 2 * madness >= tendencies.total())
+    ):
+        return "ending_madness"
+    if radical > max(madness, moderate) and stats.influence >= 60 and stats.trust >= 50:
+        return "ending_triumph_radical"
+    if moderate > max(madness, radical) and stats.trust >= 60:
+        return "ending_reform_moderate"
+    if stats.wealth >= 65 and stats.trust < 50:
+        return "ending_opportunist"
+    if stats.trust < 35 or stats.influence < 35:
+        return "ending_exile"
+    return "ending_survivor"
 
 
 @dataclass(frozen=True)
@@ -131,7 +155,7 @@ class GameSession:
     def _accumulate(self, tendency: Tendency | None) -> None:
         if tendency is not None:
             self._count += 1
-            self._weighted_sum += self._count * {"moderate": 0, "radical": 50, "madness": 100}[tendency]
+            self._weighted_sum += self._count * _MADNESS_WEIGHTS[tendency]
 
     def restore_reports(
         self, opening: PlayerStatusReport | None, turns: Sequence[ReportRecord]
@@ -145,14 +169,19 @@ class GameSession:
                 self.reports[record.turn] = record.report.model_copy(deep=True)
                 self._accumulate(record.report.latest_tendency)
 
+    def _madness_score(self, next_tendency: Tendency | None = None) -> int | None:
+        count, weighted_sum = self._count, self._weighted_sum
+        if next_tendency is not None:
+            count += 1
+            weighted_sum += count * _MADNESS_WEIGHTS[next_tendency]
+        weight = count * (count + 1) // 2
+        return (2 * weighted_sum + weight) // (2 * weight) if weight else None
+
     def _report(
         self, stats: PlayerStats, latest: Tendency | None, reaction: str | None
     ) -> PlayerStatusReport:
-        weight = self._count * (self._count + 1) // 2
-        score = kind = None
-        if weight:
-            score = (2 * self._weighted_sum + weight) // (2 * weight)
-            kind = "온건형" if score <= 33 else "급진형" if score <= 66 else "광기형"
+        score = self._madness_score()
+        kind = None if score is None else "온건형" if score <= 33 else "급진형" if score <= 66 else "광기형"
         return PlayerStatusReport(
             persona=self.persona, stats=stats, latest_tendency=latest,
             madness_score=score, player_type=kind, npc_reaction=reaction,
@@ -267,9 +296,10 @@ class GameSession:
 
     def stages_closed_by(
         self, player_input: str, decision: GMDecision, narrative_stage: NarrativeStage | None,
+        *, is_fallback: bool = False,
     ) -> list[ClosedStage]:
         turn = self.turn + 1
-        ending = self._ending_for_turn(turn, self._trust_after(decision), decision)
+        ending, _ = self.preview_ending(decision, is_fallback=is_fallback)
         pending = StageTurn(turn, player_input, decision.narrative, ending)
         current_stage = narrative_stage or self.image_stage
         stage_changed = self.image_stage != current_stage
@@ -295,15 +325,30 @@ class GameSession:
                 closed.append(ClosedStage(stage, history))
         return closed
 
-    def _trust_after(self, decision: GMDecision) -> int:
-        return max(0, min(self.chapter.max_trust, self.current_trust + decision.trust_delta))
+    def _stats_after(self, decision: GMDecision) -> PlayerStats:
+        return PlayerStats(
+            trust=max(0, min(self.chapter.max_trust, self.current_trust + decision.trust_delta)),
+            wealth=max(0, min(100, self.stats.wealth + decision.wealth_delta)),
+            influence=max(0, min(100, self.stats.influence + decision.influence_delta)),
+        )
 
-    def _ending_for_turn(self, turn: int, trust: int, decision: GMDecision) -> str | None:
-        if trust == 0:
+    def preview_ending(
+        self, decision: GMDecision, *, is_fallback: bool,
+    ) -> tuple[str | None, PlayerStats]:
+        stats = self._stats_after(decision)
+        return self._ending_for_turn(stats, decision, is_fallback=is_fallback), stats
+
+    def _ending_for_turn(
+        self, stats: PlayerStats, decision: GMDecision, *, is_fallback: bool,
+    ) -> str | None:
+        if stats.trust == 0:
             return TRUST_DEPLETED
-        if turn >= self.max_turn:
-            return TURN_LIMIT_REACHED
-        return decision.ending
+        if self.turn + 1 < self.max_turn:
+            return decision.ending
+        tendencies = Counter(record.response.tendency for record in self.confirmed_history)
+        tendencies[decision.tendency] += 1
+        score = self._madness_score(None if is_fallback else decision.tendency)
+        return _completion_ending(stats, score, tendencies)
 
     def apply_decision(
         self, player_input: str, decision: GMDecision, *, is_fallback: bool = False,
@@ -311,14 +356,8 @@ class GameSession:
     ) -> GameTurn:
         self.require_active()
         turn = self.turn + 1
-        trust = self._trust_after(decision)
-        ending = self._ending_for_turn(turn, trust, decision)
-
-        stats = PlayerStats(
-            trust=trust,
-            wealth=max(0, min(100, self.stats.wealth + decision.wealth_delta)),
-            influence=max(0, min(100, self.stats.influence + decision.influence_delta)),
-        )
+        ending, stats = self.preview_ending(decision, is_fallback=is_fallback)
+        trust = stats.trust
         latest = None if is_fallback else decision.tendency
         self._accumulate(latest)
         response = GameTurn(
