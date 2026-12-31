@@ -121,6 +121,8 @@ test('세션을 시작해 선택지와 자유 입력으로 진행하고 엔딩�
   const endingCard = page.getByRole('region', { name: '엔딩', exact: true });
   await expect(timeline(page).getByText(nextTurn.source_progress.title, { exact: true })).toBeVisible();
   await expect(endingCard.getByText(ending.ending, { exact: true })).toBeVisible();
+  await expect(endingCard.getByRole('heading', { name: '에필로그' })).toHaveCount(0);
+  await expect(endingCard.getByRole('heading', { name: '실제 역사와의 비교' })).toHaveCount(0);
   await expect(endingCard.getByText('최종 신뢰도 58', { exact: true })).toBeVisible();
   await expect(actionInput(page)).toBeDisabled();
   await expect(send(page)).toBeDisabled();
@@ -140,6 +142,30 @@ test('세션을 시작해 선택지와 자유 입력으로 진행하고 엔딩�
   await expect(actionInput(page)).toBeEditable();
   await expect(log.getByText(opening.narrative, { exact: true })).toHaveCount(0);
   await expect(endingCard).toHaveCount(0);
+});
+
+test('엔딩 카드에 제목과 에필로그, 실제 역사와의 비교를 표시한다', async ({ page }) => {
+  const endingDetail = {
+    ending_title: '광장에 남은 약속',
+    epilogue: '시민 대표들은 광장에 다시 모여 새 협약을 읽었다.',
+    real_history_diff: '실제 혁명에서는 국민의회가 봉건적 특권의 폐지를 선언했다.',
+  };
+  await page.route('**/api/game/start', route => route.fulfill({ json: opening }));
+  await page.route('**/api/game/turn', route => route.fulfill({
+    json: { ...nextTurn, choices: [], ending: '협상_성공', ending_detail: endingDetail },
+  }));
+
+  await page.goto(chapterPath);
+  await confirmPersona(page);
+  await page.getByRole('button', { name: opening.choices[0], exact: true }).click();
+
+  const endingCard = page.getByRole('region', { name: '엔딩', exact: true });
+  await expect(endingCard.getByRole('heading', { name: endingDetail.ending_title })).toBeVisible();
+  await expect(endingCard.getByRole('heading', { name: '에필로그' })).toBeVisible();
+  await expect(endingCard.getByText(endingDetail.epilogue)).toBeVisible();
+  await expect(endingCard.getByRole('heading', { name: '실제 역사와의 비교' })).toBeVisible();
+  await expect(endingCard.getByText(endingDetail.real_history_diff)).toBeVisible();
+  await expect(endingCard.getByText('협상_성공')).toHaveCount(0);
 });
 
 test('시작 API의 503 오류를 표시하고 다시 시도한다', async ({ page }) => {

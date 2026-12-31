@@ -3,7 +3,7 @@ import type { MouseEvent, ReactNode, Ref } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { create } from 'zustand';
 import { SceneImageCard } from './SceneImageCard';
-import type { SceneImageStatus } from './api/gameApi';
+import { loadEndings, type EndingArchiveItem } from './api/gameApi';
 
 export const endingArchiveHref = '#endings';
 const chapterSelectionHref = '#chapters';
@@ -180,14 +180,11 @@ export function GameHeader({
 }
 
 export function EndingArchiveLayout({ chapters }: { chapters: readonly { id: string; title: string }[] }) {
-  const [records, setRecords] = useState<{ session_id: string; chapter_id: string; ending_title: string; real_history_diff: string | null; scene_image: SceneImageStatus | null }[] | null>(null);
+  const [records, setRecords] = useState<EndingArchiveItem[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/game/endings', { signal: controller.signal }).then((response) => {
-      if (!response.ok) throw new Error('Failed to load endings');
-      return response.json();
-    }).then((data) => setRecords(data.items)).catch(() => { if (!controller.signal.aborted) setLoadError(true); });
+    loadEndings(controller.signal).then(setRecords).catch(() => { if (!controller.signal.aborted) setLoadError(true); });
     return () => controller.abort();
   }, []);
   const [filter, setFilter] = useState<string | null>(null);
@@ -279,7 +276,18 @@ export function EndingArchiveLayout({ chapters }: { chapters: readonly { id: str
                   <p className="ending-card-chapter">{chapterTitle}</p>
                   <h2 id={`ending-title-${ending.session_id}`}>{ending.ending_title}</h2>
                   <SceneImageCard sessionId={ending.session_id} entryTurn={ending.scene_image?.entry_turn ?? null} initialImage={ending.scene_image} />
-                  <p className="ending-card-memory">{ending.real_history_diff}</p>
+                  {ending.epilogue && (
+                    <section className="ending-detail-block">
+                      <h3>에필로그</h3>
+                      <p>{ending.epilogue}</p>
+                    </section>
+                  )}
+                  {ending.real_history_diff && (
+                    <section className="ending-detail-block">
+                      <h3>실제 역사와의 비교</h3>
+                      <p>{ending.real_history_diff}</p>
+                    </section>
+                  )}
                   <span className="ending-card-seal"><ReportIcon className="ending-card-report" /></span>
                 </article>
               </motion.li>

@@ -929,6 +929,7 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
   const { reveal, interruptCount, turnCount } = conversation;
   const log = usesBackend ? game.log : conversation.log;
   const trust = usesBackend ? game.session?.current_trust ?? null : conversation.trust;
+  const endingDetail = game.session && 'ending_detail' in game.session ? game.session.ending_detail : null;
   const suggestions = usesBackend ? (game.phase === 'waiting-image' ? [] : game.session?.choices ?? []) : scenario?.suggestions ?? [];
   const loadingMessage = usesBackend ? turnLoadingMessages[game.phase] : undefined;
   const draftAction = draft.trim();
@@ -1169,7 +1170,19 @@ export function ChapterChat({ chapter }: ChapterChatProps) {
           {game.session && game.ending !== null && (
             <section className="chat-ending" aria-labelledby="chat-ending-heading">
               <h2 id="chat-ending-heading">엔딩</h2>
-              <p>{game.ending}</p>
+              {endingDetail ? (
+                <>
+                  <h3 className="chat-ending-title">{endingDetail.ending_title}</h3>
+                  <section className="ending-detail-block">
+                    <h4>에필로그</h4>
+                    <p>{endingDetail.epilogue}</p>
+                  </section>
+                  <section className="ending-detail-block">
+                    <h4>실제 역사와의 비교</h4>
+                    <p>{endingDetail.real_history_diff}</p>
+                  </section>
+                </>
+              ) : <p>{game.ending}</p>}
               <p>최종 신뢰도 {game.session.current_trust}</p>
               <button className="chat-game-button" type="button" onClick={restartBackendGame}>처음부터 다시 시작</button>
             </section>

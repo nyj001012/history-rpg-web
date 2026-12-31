@@ -41,11 +41,29 @@ type GameResponse = {
 
 export type StartResponse = GameResponse & { turn: 1 };
 
+export type EndingDetail = {
+  ending_title: string;
+  epilogue: string;
+  real_history_diff: string;
+};
+
+export type EndingArchiveItem = {
+  session_id: string;
+  chapter_id: string;
+  ending_code: string;
+  ending_title: string;
+  epilogue: string | null;
+  real_history_diff: string | null;
+  ended_at: string;
+  scene_image: SceneImageStatus | null;
+};
+
 export type TurnResponse = GameResponse & {
   turn: number;
   tendency: Tendency;
   trust_delta: number;
   ending: string | null;
+  ending_detail: EndingDetail | null;
   save?: TurnSave;
 };
 
@@ -71,6 +89,13 @@ type ResumeResponse =
 
 type WireGameResponse<Body extends GameResponse> =
   Omit<Body, 'source_progress'> & { source_progress?: unknown };
+
+type WireTurnResponse = Omit<WireGameResponse<TurnResponse>, 'ending_detail'> & { ending_detail?: unknown };
+
+type WireEndingArchiveItem = Omit<EndingArchiveItem, 'epilogue' | 'real_history_diff'> & {
+  epilogue?: unknown;
+  real_history_diff?: unknown;
+};
 
 type WireResumeResponse =
   | { status: 'no_save' }
@@ -105,6 +130,20 @@ function parseSourceProgress(value: unknown): SourceProgress | null {
     return null;
   }
   return { sequence, total, title };
+}
+
+function parseOptionalText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+
+function parseEndingDetail(value: unknown): EndingDetail | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const detail = value as Record<string, unknown>;
+  const endingTitle = parseOptionalText(detail.ending_title);
+  const epilogue = parseOptionalText(detail.epilogue);
+  const realHistoryDiff = parseOptionalText(detail.real_history_diff);
+  if (!endingTitle || !epilogue || !realHistoryDiff) return null;
+  return { ending_title: endingTitle, epilogue, real_history_diff: realHistoryDiff };
 }
 
 export class GameApiError extends Error {
@@ -182,10 +221,23 @@ export async function loadSavepoint(chapterId: string, signal?: AbortSignal): Pr
 }
 
 export async function submitTurn(sessionId: string, playerInput: string, signal?: AbortSignal): Promise<TurnResponse> {
-  const result = await postGame<WireGameResponse<TurnResponse>>(
+  const result = await postGame<WireTurnResponse>(
     '/api/game/turn', { session_id: sessionId, player_input: playerInput }, signal,
   );
-  return { ...result, source_progress: parseSourceProgress(result.source_progress) };
+  return {
+    ...result,
+    source_progress: parseSourceProgress(result.source_progress),
+    ending_detail: parseEndingDetail(result.ending_detail),
+  };
+}
+
+export async function loadEndings(signal?: AbortSignal): Promise<EndingArchiveItem[]> {
+  const result = await requestGame<{ items: WireEndingArchiveItem[] }>('/api/game/endings', { method: 'GET', signal });
+  return result.items.map((item) => ({
+    ...item,
+    epilogue: parseOptionalText(item.epilogue),
+    real_history_diff: parseOptionalText(item.real_history_diff),
+  }));
 }
 
 export function saveGame(request: ManualSaveRequest, signal?: AbortSignal): Promise<ManualSaveResponse> {
