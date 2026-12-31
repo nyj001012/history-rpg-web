@@ -32,7 +32,7 @@ from ..domain.documents.progress_saves import ProgressSnapshotDocument
 from ..domain.documents.scene_images import PlaythroughSceneImagesDocument
 from ..domain.session.exceptions import SessionNotFound
 from ..domain.session.game_session import GameSession, ReportRecord, TurnRecord
-from ..domain.session.snapshot import SessionSnapshot
+from ..domain.session.snapshot import SessionSnapshot, StageSummary
 from ..domain.session.scene_images import Playthrough, freeze_appearance
 from ..schemas.persona import Opening, Persona, PlayerStats
 from ..schemas.responses import RecordedStart, RecordedTurn, StartResponse, GameTurn
@@ -368,6 +368,7 @@ class MongoSessionStore:
         now = datetime.now(UTC)
         changes = {
             "state": _session_state(session),
+            "stage_summaries": [summary.model_dump() for summary in session.stage_summaries],
             "turn_history": [log.model_dump() for log in logs],
             "rewind_operation": operation,
             "last_save_turn_operation": operation,
@@ -439,7 +440,8 @@ class MongoSessionStore:
             user_id=owner_id, ending_scene_entry_turn=document.history[-1].scene_entry_turn,
             snapshot=document,
         )
-        await self._progress.archive_once(ending.model_dump())
+        exclude = {"snapshot": {"stage_summaries"}} if "stage_summaries" not in document.model_fields_set else None
+        await self._progress.archive_once(ending.model_dump(exclude=exclude))
 
     async def delete_for_archived_run(self, owner_id: str, snapshot: SessionSnapshot) -> None:
         assert self._progress is not None
@@ -549,6 +551,10 @@ class MongoSessionStore:
                 playthrough.state.get("image_stage"),
             )
         session.ending = playthrough.state["ending"]
+        session.stage_summaries = [
+            StageSummary.model_validate(summary, from_attributes=True)
+            for summary in playthrough.stage_summaries
+        ]
         opening = session.first_scene.report if isinstance(session.first_scene, StartResponse) else None
         session.restore_reports(opening, [
             ReportRecord(
@@ -557,7 +563,8 @@ class MongoSessionStore:
             )
             for record in records
         ])
-        session.recent_history.extend(records[-4:])
+        session.confirmed_history.extend(records)
+        session.recent_history.extend(records)
         return session
 
     async def _save_turns(
@@ -567,7 +574,11 @@ class MongoSessionStore:
         now = datetime.now(UTC)
         state = _session_state(session)
         logs = [_play_log(record, now).model_dump() for record in records]
-        changes: dict[str, Any] = {"state": state, "updated_at": now}
+        changes: dict[str, Any] = {
+            "state": state,
+            "stage_summaries": [summary.model_dump() for summary in session.stage_summaries],
+            "updated_at": now,
+        }
         entry, new_jobs = self._prepare_scene_image_jobs(session, records, playthrough, changes)
         owner = playthrough.user_id if playthrough.user_id != "anonymous" else None
         ending = self._prepare_turn_ending(session, now, owner, entry, changes)

@@ -3,7 +3,7 @@ import json
 from dataclasses import dataclass
 
 import httpx
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from ..application.gm_turn import GMProviderError, GMTurnContext
 from ..application.opening import OpeningContext
@@ -88,8 +88,9 @@ def create_openai_compatible_transport(
     model: str,
     *,
     opening: bool = False,
+    response_model: type[BaseModel] | None = None,
 ) -> GMTransport:
-    schema_model = Opening if opening else GMDecision
+    schema_model = response_model or (Opening if opening else GMDecision)
     schema_json = json.dumps(schema_model.model_json_schema(), ensure_ascii=False)
     token_options: dict[str, object] = (
         {"max_completion_tokens": 4096, "reasoning_effort": "low"}

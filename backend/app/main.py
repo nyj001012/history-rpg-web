@@ -17,6 +17,7 @@ from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
 from .application.historical_sources import HistoricalSourceWindow, source_stage
 from .application.opening import get_opening
 from .application.scene_image_service import SceneImageService
+from .application.stage_summary import StageSummarizer, StageSummaryOutput
 from .config import OpenAISettings, MongoSettings, SceneImageSettings
 from .domain.chapter.constants import CHAPTERS
 from .domain.documents.scene_images import SceneImageKeyDocument
@@ -93,6 +94,7 @@ async def _committed_image_status(
 def create_app(
     gm_transport: GMTransport | None = None, opening_transport: GMTransport | None = None,
     *, scene_image_generator: SceneImageGenerator | None = None,
+    stage_summary_transport: GMTransport | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(server: FastAPI) -> AsyncIterator[None]:
@@ -133,14 +135,20 @@ def create_app(
                     )
                 turn = gm_transport
                 opening = opening_transport
+                summarize = stage_summary_transport
                 provider_timeout = settings.timeout_seconds
-                if settings.api_key and (turn is None or opening is None):
+                if settings.api_key and (turn is None or opening is None or summarize is None):
                     http_client = create_openai_compatible_client(settings)
                     await stack.enter_async_context(http_client)
                     if turn is None:
                         turn = create_openai_compatible_transport(http_client, settings.model)
                     if opening is None:
                         opening = create_openai_compatible_transport(http_client, settings.model, opening=True)
+                    if summarize is None:
+                        summarize = create_openai_compatible_transport(
+                            http_client, settings.model, response_model=StageSummaryOutput,
+                        )
+                server.state.stage_summarizer = StageSummarizer(summarize, provider_timeout)
                 server.state.gm_provider = (
                     OpenAICompatibleProvider(turn, provider_timeout) if turn is not None else None
                 )
@@ -311,8 +319,9 @@ def create_app(
                     provider,
                 )
                 focus = source_window.focus
-                result_response = session.apply_decision(
-                    body.player_input, result.decision, is_fallback=result.is_fallback,
+                summarizer: StageSummarizer = request.app.state.stage_summarizer
+                result_response = await summarizer.apply_turn(
+                    session, body.player_input, result.decision, is_fallback=result.is_fallback,
                     narrative_stage=source_stage(focus) if focus is not None else None,
                 )
                 entry = session.scene_entry_turn

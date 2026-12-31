@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from ..chapter.story_arc import NarrativeStage
 
 from .common import Choices, NonEmptyText, SceneId
 from .persona import Persona, PlayerStats, Score
@@ -15,6 +17,13 @@ class HistoryEntry(BaseModel):
     image_id: str | None
 
 
+class StageSummary(BaseModel, frozen=True):
+    stage: NarrativeStage
+    from_turn: int
+    to_turn: int
+    summary: str
+
+
 class SessionSnapshot(BaseModel):
     chapter_id: str
     session_id: str
@@ -27,3 +36,4 @@ class SessionSnapshot(BaseModel):
     is_ended: bool
     ending: NonEmptyText | None
     history: list[HistoryEntry]
+    stage_summaries: list[StageSummary] = Field(default_factory=list)
