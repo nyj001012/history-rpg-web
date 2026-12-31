@@ -14,7 +14,7 @@ from ..chapter.story_arc import (
 )
 from .constants import TRUST_DEPLETED, TURN_LIMIT_REACHED
 from .exceptions import SessionEnded
-from .snapshot import HistoryEntry, SessionSnapshot
+from .snapshot import HistoryEntry, SessionSnapshot, StageSummary
 from .status_report import PlayerStatusReport
 from .scene_assets import build_asset_key as build_asset_key
 from .scene_assets import resolve_asset_key
@@ -26,6 +26,20 @@ class TurnRecord:
     player_input: str
     response: RecordedTurn
     scene_entry_turn: int | None = None
+
+
+@dataclass(frozen=True)
+class StageTurn:
+    turn: int
+    player_input: str
+    result: str
+    ending: str | None
+
+
+@dataclass(frozen=True)
+class ClosedStage:
+    stage: NarrativeStage
+    history: tuple[StageTurn, ...]
 
 
 @dataclass(frozen=True)
@@ -65,6 +79,7 @@ class GameSession:
     _count: int = field(init=False, default=0)
     _weighted_sum: int = field(init=False, default=0)
     confirmed_history: list[TurnRecord] = field(init=False, default_factory=list)
+    stage_summaries: list[StageSummary] = field(init=False, default_factory=list)
     recent_history: deque[TurnRecord] = field(
         init=False, default_factory=lambda: deque(maxlen=4)
     )
@@ -181,6 +196,7 @@ class GameSession:
             scene_id=self.scene_id, persona=self.persona, stats=self.stats,
             report=self.reports.get(self.turn), current_trust=self.current_trust,
             is_ended=self.ending is not None, ending=self.ending, history=entries,
+            stage_summaries=self.stage_summaries,
         ).model_copy(deep=True)
 
     def restore_checkpoint(self, snapshot: SessionSnapshot, records: list[TurnRecord]) -> None:
@@ -218,6 +234,7 @@ class GameSession:
         self.scene_entry_turn = last.scene_entry_turn
         self.ending = None
         self.confirmed_history = records.copy()
+        self.stage_summaries = snapshot.stage_summaries.copy()
         self.recent_history.clear()
         self.recent_history.extend(records)
         self._restore_checkpoint_reports(snapshot, records)
@@ -248,18 +265,54 @@ class GameSession:
         current = source_position(self.turn, self.max_turn, len(sources), self.chapter.chapter_id)
         return current > previous and sources[current] != sources[previous]
 
+    def stages_closed_by(
+        self, player_input: str, decision: GMDecision, narrative_stage: NarrativeStage | None,
+    ) -> list[ClosedStage]:
+        turn = self.turn + 1
+        ending = self._ending_for_turn(turn, self._trust_after(decision), decision)
+        pending = StageTurn(turn, player_input, decision.narrative, ending)
+        current_stage = narrative_stage or self.image_stage
+        stage_changed = self.image_stage != current_stage
+        summarized = {summary.stage for summary in self.stage_summaries}
+        ranges = []
+        if stage_changed:
+            ranges.append((self.image_stage, self.scene_entry_turn, self.turn))
+        if ending is not None:
+            first_turn = turn if stage_changed else self.scene_entry_turn
+            ranges.append((current_stage, first_turn, turn))
+
+        closed = []
+        for stage, first, last in ranges:
+            if stage is None or stage in summarized:
+                continue
+            history = tuple(
+                StageTurn(record.turn, record.player_input, record.response.narrative, record.response.ending)
+                for record in self.confirmed_history if first <= record.turn <= last
+            )
+            if last == turn:
+                history += (pending,)
+            if history:
+                closed.append(ClosedStage(stage, history))
+        return closed
+
+    def _trust_after(self, decision: GMDecision) -> int:
+        return max(0, min(self.chapter.max_trust, self.current_trust + decision.trust_delta))
+
+    def _ending_for_turn(self, turn: int, trust: int, decision: GMDecision) -> str | None:
+        if trust == 0:
+            return TRUST_DEPLETED
+        if turn >= self.max_turn:
+            return TURN_LIMIT_REACHED
+        return decision.ending
+
     def apply_decision(
         self, player_input: str, decision: GMDecision, *, is_fallback: bool = False,
         narrative_stage: NarrativeStage | None = None,
     ) -> GameTurn:
         self.require_active()
         turn = self.turn + 1
-        trust = max(0, min(self.chapter.max_trust, self.current_trust + decision.trust_delta))
-        ending = decision.ending
-        if trust == 0:
-            ending = TRUST_DEPLETED
-        elif turn >= self.max_turn:
-            ending = TURN_LIMIT_REACHED
+        trust = self._trust_after(decision)
+        ending = self._ending_for_turn(turn, trust, decision)
 
         stats = PlayerStats(
             trust=trust,
