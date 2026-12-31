@@ -12,6 +12,8 @@ class ClearEndingDocument(BaseModel):
     chapter_id: str
     ending_code: str
     ending_title: str
+    epilogue: str | None = None
+    real_history_diff: str | None = None
     final_stats: dict[str, Any] = Field(default_factory=dict)
     cleared_at: datetime
     user_id: str | None = None

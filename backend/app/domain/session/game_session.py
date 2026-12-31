@@ -6,7 +6,7 @@ from dataclasses import InitVar, dataclass, field
 from ...schemas.common import Tendency
 from ...schemas.gm import GMDecision
 from ...schemas.persona import InitialStats, Opening, Persona, PersonaAttribute, PlayerStats
-from ...schemas.responses import StartResponse, GameTurn
+from ...schemas.responses import EndingDetail, GameTurn, StartResponse
 from .scene_record import RecordedStart, RecordedTurn
 from ..chapter.config import ChapterConfig
 from ..chapter.story_arc import (
@@ -98,6 +98,7 @@ class GameSession:
     scene_entry_turn: int = field(init=False, default=1)
     image_stage: NarrativeStage | None = field(init=False, default=None)
     ending: str | None = field(init=False, default=None)
+    ending_detail: EndingDetail | None = field(init=False, default=None)
     rewind_operation: str | None = field(init=False, default=None)
     reports: dict[int, PlayerStatusReport] = field(init=False, default_factory=dict)
     _count: int = field(init=False, default=0)
@@ -262,6 +263,7 @@ class GameSession:
         self.scene_id = snapshot.scene_id
         self.scene_entry_turn = last.scene_entry_turn
         self.ending = None
+        self.ending_detail = None
         self.confirmed_history = records.copy()
         self.stage_summaries = snapshot.stage_summaries.copy()
         self.recent_history.clear()
