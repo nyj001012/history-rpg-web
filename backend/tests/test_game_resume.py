@@ -177,7 +177,7 @@ def test_mongo_previous_20_turn_round_resumes_with_previous_logs(empty_database,
         assert restored["session"]["scene_images"] == []
         assert turn(client, session_id, "새로운 19턴")["turn"] == 19
         ending = turn(client, session_id, "마지막 20턴")
-        assert (ending["turn"], ending["ending"]) == (20, "turn_limit_reached")
+        assert (ending["turn"], ending["ending"]) == (20, "ending_survivor")
         assert resume(client) == {"status": "no_save"}
 
 
@@ -227,7 +227,7 @@ def test_mongo_resume_ignores_an_earlier_ending_but_not_the_same_round(empty_dat
         save_position(client, first)
         old_slot = empty_database.progress_saves.find_one({"playthrough_id": first["session_id"]})
         ending = turn(client, first["session_id"])
-        assert ending["ending"] == "turn_limit_reached"
+        assert ending["ending"] == "ending_survivor"
         empty_database.progress_saves.insert_one(old_slot)
         assert resume(client) == {"status": "no_save"}
 

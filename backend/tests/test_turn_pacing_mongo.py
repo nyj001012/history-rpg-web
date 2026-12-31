@@ -42,7 +42,7 @@ def test_saved_run_keeps_its_turn_limit_across_restart(empty_database, monkeypat
         for expected_turn in range(checkpoint + 1, limit + 1):
             response = turn(client, session_id, f"행동 {expected_turn}")
             assert (response["turn"], response["max_turn"]) == (expected_turn, limit)
-            assert response["ending"] == ("turn_limit_reached" if expected_turn == limit else None)
+            assert response["ending"] == ("ending_survivor" if expected_turn == limit else None)
         assert response["save"] == {"status": "archived", "operation": "ending"}
 
     if previous_format:
@@ -101,5 +101,63 @@ def test_restore_from_playthrough_document_keeps_the_next_turn_playable(stored_l
 
     assert response.turn == saved_turn + 1
     assert response.max_turn == (stored_limit or 20)
-    assert response.ending == ("turn_limit_reached" if stored_limit is None else None)
+    assert response.ending == ("ending_survivor" if stored_limit is None else None)
     assert response.stats == source.stats
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_ending_detail_round_trips_through_archive_and_previous_records(empty_database, monkeypatch, interrupted):
+    import json
+    from datetime import UTC, datetime
+
+    detail = {
+        "ending_title": "청원의 여운",
+        "epilogue": "시민들은 같은 광장에서 청원을 이어 갔다.",
+        "real_history_diff": "게임에서는 플레이어의 청원이 시민들의 결집을 이끌었다.",
+    }
+
+    calls = []
+
+    async def generate(*_):
+        calls.append(True)
+        return json.dumps(detail)
+
+    async def lose_response(*_):
+        raise RuntimeError("connection dropped after commit")
+
+    gm = FakeGMTransport(decision(ending="petition_ending"))
+    app = main.create_app(gm_transport=gm, ending_epilogue_transport=generate)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        opening = start(client)
+        key = {"playthrough_id": opening["session_id"]}
+        if interrupted:
+            with monkeypatch.context() as patch:
+                patch.setattr(main, "after_turn_confirmed", lose_response)
+                response = client.post(TURN, json={"session_id": opening["session_id"], "player_input": "청원한다"})
+            assert response.status_code == 500
+            assert empty_database.clear_endings.find_one(key) is None
+        else:
+            terminal = turn(client, opening["session_id"])
+            assert terminal["ending_detail"] == detail
+            assert terminal["save"] == {"status": "archived", "operation": "ending"}
+        guest = client.cookies.get(COOKIE)
+
+    restarted = main.create_app(ending_epilogue_transport=generate)
+    with TestClient(restarted, cookies={COOKIE: guest}) as client:
+        if interrupted:
+            client.portal.call(restarted.state.game_sessions.recover_pending_endings, datetime.now(UTC))
+        assert len(calls) == 1
+        record = empty_database.clear_endings.find_one(key)
+        assert record["ending_code"] == "petition_ending"
+        assert {field: record[field] for field in detail} == detail
+        item, = client.get("/api/game/endings").json()["items"]
+        assert item["ending_code"] == record["ending_code"]
+        assert {field: item[field] for field in detail} == detail
+
+        empty_database.clear_endings.update_one(key, {
+            "$unset": {"epilogue": "", "real_history_diff": ""},
+            "$set": {"ending_title": record["ending_code"]},
+        })
+        old_item, = client.get("/api/game/endings").json()["items"]
+        assert old_item["ending_title"] == record["ending_code"]
+        assert old_item["epilogue"] is None and old_item["real_history_diff"] is None

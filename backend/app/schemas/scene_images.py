@@ -51,6 +51,7 @@ class EndingArchiveItem(GameModel):
     chapter_id: str
     ending_code: str
     ending_title: str
+    epilogue: str | None = None
     real_history_diff: str | None = None
     ended_at: datetime
     scene_image: SceneImageStatus | None

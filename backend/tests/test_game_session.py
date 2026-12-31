@@ -1,8 +1,10 @@
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.domain.chapter.constants import CHAPTERS
-from app.domain.session.game_session import GameSession
+from app.domain.session.game_session import GameSession, default_opening
 from app.domain.session.scene_assets import build_asset_key, resolve_asset_key
 from app.main import create_app
 from app.schemas.gm import GMDecision
@@ -26,10 +28,71 @@ def test_game_session_can_start_and_finish_without_provider(publish_assets):
             assert (result["turn"], result["current_trust"], result["asset_key"]) == (
                 expected_turn, 50, "ch1_revolution_scene_08"
             )
-            expected_ending = "turn_limit_reached" if expected_turn == 42 else None
+            expected_ending = "ending_survivor" if expected_turn == 42 else None
             assert result["ending"] == expected_ending
 
         assert client.post("/api/game/turn", json=action).status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("tendencies", "delta", "score", "ending"),
+    [
+        (("radical", "radical", "madness", "radical"), (0, 0, 25), 65, "ending_madness"),
+        (("radical", "radical", "madness", "radical", "madness", "radical", "radical"),
+         (0, 0, 25), 64, "ending_triumph_radical"),
+        (("madness", "madness", "radical", "moderate", "madness", "radical", "moderate"),
+         (10, 0, 25), 45, "ending_madness"),
+        (("madness", "madness", "moderate", "moderate"), (10, 0, 25), 30, "ending_madness"),
+        (("madness", "madness", "radical", "radical", "moderate"), (10, 0, 25), 43, "ending_survivor"),
+        (("radical",), (0, 0, 25), 50, "ending_triumph_radical"),
+        (("radical",), (-1, 0, 25), 50, "ending_survivor"),
+        (("radical",), (0, 0, 24), 50, "ending_survivor"),
+        (("moderate",), (10, 0, 0), 0, "ending_reform_moderate"),
+        (("moderate",), (9, 0, 0), 0, "ending_survivor"),
+        (("moderate", "radical"), (10, 0, 25), 33, "ending_survivor"),
+        (("moderate",), (-1, 30, -1), 0, "ending_opportunist"),
+        (("moderate",), (0, 30, 0), 0, "ending_survivor"),
+        (("moderate",), (-1, 29, 0), 0, "ending_survivor"),
+        (("moderate",), (-16, 0, 0), 0, "ending_exile"),
+        (("moderate",), (-15, 0, -1), 0, "ending_exile"),
+        (("moderate",), (-15, 0, 0), 0, "ending_survivor"),
+    ],
+)
+def test_completed_run_uses_final_stats_and_confirmed_tendencies(tendencies, delta, score, ending):
+    chapter = replace(CHAPTERS["ch1_revolution"], max_turn=len(tendencies) + 1)
+    opening = default_opening(chapter)
+    opening = opening.model_copy(update={"stats": opening.stats.model_copy(update={"wealth": 45, "influence": 40})})
+    session = GameSession("ending-test", chapter, opening)
+    for tendency in tendencies[:-1]:
+        response = session.apply_decision(
+            "행동", GMDecision(narrative="결과", tendency=tendency, trust_delta=0, scene_id=1),
+        )
+        assert response.ending is None
+    trust, wealth, influence = delta
+    response = session.apply_decision("마지막 행동", GMDecision(
+        narrative="마지막 결과", tendency=tendencies[-1], scene_id=1, ending="gm_ending",
+        trust_delta=trust, wealth_delta=wealth - 10, influence_delta=influence - 5,
+    ))
+    assert (response.ending, session.ending) == (ending, ending)
+    assert response.report.madness_score == score
+
+
+@pytest.mark.parametrize(("limit", "depleted", "expected"), [
+    (4, False, "gm_ending"),
+    (3, True, "trust_depleted"),
+    (4, True, "trust_depleted"),
+])
+def test_trust_depletion_takes_priority_over_gm_and_completion(limit, depleted, expected):
+    chapter = replace(CHAPTERS["ch1_revolution"], max_turn=limit)
+    session = GameSession("ending-test", chapter)
+    session.apply_decision("첫 행동", GMDecision(
+        narrative="결과", tendency="madness", trust_delta=-30, scene_id=1,
+    ))
+    response = session.apply_decision("다음 행동", GMDecision(
+        narrative="결과", tendency="madness", trust_delta=-20 if depleted else 0,
+        scene_id=1, ending="gm_ending",
+    ))
+    assert response.ending == expected
 
 
 def test_be_asset_01_registration_and_fallback_priority(asset_registry, publish_assets, tmp_path):

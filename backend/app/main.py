@@ -17,7 +17,7 @@ from .application.gm_turn import GMProvider, GMTurnContext, get_gm_decision
 from .application.historical_sources import HistoricalSourceWindow, source_stage
 from .application.opening import get_opening
 from .application.scene_image_service import SceneImageService
-from .application.stage_summary import StageSummarizer, StageSummaryOutput
+from .application.stage_summary import EndingEpilogueGenerator, StageSummarizer, StageSummaryOutput
 from .config import OpenAISettings, MongoSettings, SceneImageSettings
 from .domain.chapter.constants import CHAPTERS
 from .domain.documents.scene_images import SceneImageKeyDocument
@@ -50,7 +50,7 @@ from .schemas.game_save import (
     SaveNotAttempted, SaveNotFound, TurnSaveOutcome,
 )
 from .schemas.requests import StartRequest, TurnRequest
-from .schemas.responses import TurnResponse, Error, SourceProgress, StartResponse
+from .schemas.responses import EndingDetail, Error, SourceProgress, StartResponse, TurnResponse
 from .schemas.scene_images import SceneImageFallback, SceneImageStatus
 
 
@@ -95,6 +95,7 @@ def create_app(
     gm_transport: GMTransport | None = None, opening_transport: GMTransport | None = None,
     *, scene_image_generator: SceneImageGenerator | None = None,
     stage_summary_transport: GMTransport | None = None,
+    ending_epilogue_transport: GMTransport | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(server: FastAPI) -> AsyncIterator[None]:
@@ -136,8 +137,9 @@ def create_app(
                 turn = gm_transport
                 opening = opening_transport
                 summarize = stage_summary_transport
+                epilogue = ending_epilogue_transport
                 provider_timeout = settings.timeout_seconds
-                if settings.api_key and (turn is None or opening is None or summarize is None):
+                if settings.api_key and any(transport is None for transport in (turn, opening, summarize, epilogue)):
                     http_client = create_openai_compatible_client(settings)
                     await stack.enter_async_context(http_client)
                     if turn is None:
@@ -148,7 +150,13 @@ def create_app(
                         summarize = create_openai_compatible_transport(
                             http_client, settings.model, response_model=StageSummaryOutput,
                         )
-                server.state.stage_summarizer = StageSummarizer(summarize, provider_timeout)
+                    if epilogue is None:
+                        epilogue = create_openai_compatible_transport(
+                            http_client, settings.model, response_model=EndingDetail,
+                        )
+                server.state.stage_summarizer = StageSummarizer(
+                    summarize, provider_timeout, EndingEpilogueGenerator(epilogue, provider_timeout),
+                )
                 server.state.gm_provider = (
                     OpenAICompatibleProvider(turn, provider_timeout) if turn is not None else None
                 )
@@ -323,8 +331,10 @@ def create_app(
                 result_response = await summarizer.apply_turn(
                     session, body.player_input, result.decision, is_fallback=result.is_fallback,
                     narrative_stage=source_stage(focus) if focus is not None else None,
+                    source_window=source_window,
                 )
                 entry = session.scene_entry_turn
+                ending_detail = session.ending_detail
         except SessionNotFound:
             raise HTTPException(status_code=404, detail="게임 세션을 찾을 수 없습니다.") from None
         except SessionEnded:
@@ -338,7 +348,9 @@ def create_app(
         save_response = _TURN_SAVE_RESPONSES[save_result_code]
         if save_response.status == "failed":
             _LOGGER.warning("확정 턴 저장 실패 (%s, %s, %s)", session.turn, save_response.operation, save_response.stage)
-        result = TurnResponse(**result_response.model_dump(), save=save_response)
+        result = TurnResponse(
+            **result_response.model_dump(), save=save_response, ending_detail=ending_detail,
+        )
         source_progress = _source_progress(source_window)
         scene_image: SceneImageStatus = SceneImageFallback(entry_turn=entry, reason="unavailable")
         if service is not None:

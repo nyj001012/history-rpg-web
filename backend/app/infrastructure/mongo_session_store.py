@@ -35,7 +35,7 @@ from ..domain.session.game_session import GameSession, ReportRecord, TurnRecord
 from ..domain.session.snapshot import SessionSnapshot, StageSummary
 from ..domain.session.scene_images import Playthrough, freeze_appearance
 from ..schemas.persona import Opening, Persona, PlayerStats
-from ..schemas.responses import RecordedStart, RecordedTurn, StartResponse, GameTurn
+from ..schemas.responses import EndingDetail, GameTurn, RecordedStart, RecordedTurn, StartResponse
 from .historical_source_store import HistoricalSourceStore, turn_sources
 from .mongodb import MAX_BSON_DOCUMENT_BYTES
 from .progress_save_store import MongoProgressSaveStore
@@ -80,7 +80,7 @@ def _restore_stats(data: dict[str, Any]) -> PlayerStats:
 
 
 def _session_state(session: GameSession) -> dict[str, Any]:
-    return {
+    state = {
         "turn": session.turn,
         "max_turn": session.max_turn,
         "persona": [item.model_dump() for item in session.persona],
@@ -95,6 +95,9 @@ def _session_state(session: GameSession) -> dict[str, Any]:
         "image_stage": session.image_stage,
         "ending": session.ending,
     }
+    if session.ending_detail is not None:
+        state["ending_detail"] = session.ending_detail.model_dump()
+    return state
 
 
 def _play_log(record: TurnRecord, created_at: datetime) -> PlayLogDocument:
@@ -433,12 +436,15 @@ class MongoSessionStore:
             if "pending_ending_archive" not in row:
                 return
         document = self._read_ending_archive_intent(row)
+        final_state = dict(row["state"])
+        ending_detail = final_state.pop("ending_detail", None)
         ending = ClearEndingDocument(
             playthrough_id=document.session_id, chapter_id=document.chapter_id,
-            ending_code=document.ending, ending_title=document.ending,
-            final_stats=row["state"], cleared_at=row["finished_at"],
+            ending_code=document.ending,
+            final_stats=final_state, cleared_at=row["finished_at"],
             user_id=owner_id, ending_scene_entry_turn=document.history[-1].scene_entry_turn,
             snapshot=document,
+            **(ending_detail or {"ending_title": document.ending}),
         )
         exclude = {"snapshot": {"stage_summaries"}} if "stage_summaries" not in document.model_fields_set else None
         await self._progress.archive_once(ending.model_dump(exclude=exclude))
@@ -551,6 +557,8 @@ class MongoSessionStore:
                 playthrough.state.get("image_stage"),
             )
         session.ending = playthrough.state["ending"]
+        if (detail := playthrough.state.get("ending_detail")) is not None:
+            session.ending_detail = EndingDetail.model_validate(detail)
         session.stage_summaries = [
             StageSummary.model_validate(summary, from_attributes=True)
             for summary in playthrough.stage_summaries
@@ -716,16 +724,17 @@ class MongoSessionStore:
     ) -> dict[str, Any] | None:
         if session.ending is None:
             return None
+        final_state = _session_state(session)
+        ending_detail = final_state.pop("ending_detail", None)
         document = ClearEndingDocument(
             playthrough_id=session.session_id,
             chapter_id=session.chapter.chapter_id,
             ending_code=session.ending,
-            # The domain only supplies an ending code at this point.
-            ending_title=session.ending,
-            final_stats=_session_state(session),
+            final_stats=final_state,
             cleared_at=cleared_at,
             user_id=user_id,
             ending_scene_entry_turn=entry_turn,
+            **(ending_detail or {"ending_title": session.ending}),
         )
         return {"_id": ObjectId(), **document.model_dump()}
 

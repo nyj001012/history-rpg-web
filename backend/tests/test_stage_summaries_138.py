@@ -10,7 +10,7 @@ from app import main
 from app.application.stage_summary import StageSummarizer
 from app.domain.session.game_session import GameSession
 from app.schemas.gm import GMDecision
-from test_game_api import FakeGMTransport, decision, start, turn
+from test_game_api import CHAPTER, FakeGMTransport, decision, start, turn
 from test_game_resume import resume, save_position
 from test_issue94_game_save import fail_writes
 from test_scene_images_api import COOKIE, empty_database
@@ -112,10 +112,17 @@ def test_configured_openai_compatible_transport_requests_a_stage_summary(monkeyp
     requests = []
     summary = "플레이어의 호소를 듣고 시민들이 모였다."
 
+    detail = {
+        "ending_title": "호소의 결실",
+        "epilogue": "시민들은 플레이어의 호소에 응답했다.",
+        "real_history_diff": "사료의 집회와 달리 게임에서는 플레이어가 시민을 모았다.",
+    }
+
     def respond(request):
         requests.append(request)
+        expected = {"summary": summary} if len(requests) == 1 else detail
         return httpx.Response(200, json={
-            "choices": [{"message": {"content": json.dumps({"summary": summary})}}],
+            "choices": [{"message": {"content": json.dumps(expected)}}],
         })
 
     monkeypatch.setattr(main, "create_openai_compatible_client", lambda settings: httpx.AsyncClient(
@@ -129,16 +136,27 @@ def test_configured_openai_compatible_transport_requests_a_stage_summary(monkeyp
         session_id = start(client)["session_id"]
         result = play_through(client, session_id, 2, 4)
         assert result["ending"] == "test_ending"
+        assert result["ending_detail"] == detail
         archived = server.state.game_sessions._endings[session_id]
         assert [item.summary for item in archived.stage_summaries] == [summary]
 
-    request, = requests
+    request, ending_request = requests
     assert request.url.path.endswith("/chat/completions")
     body = json.loads(request.content)
     assert body["model"] == "test-model"
     assert body["response_format"] == {"type": "json_object"}
     assert '"required": ["summary"]' in body["messages"][0]["content"]
     assert json.loads(body["messages"][1]["content"])["stage"] == "setup"
+
+    ending_payload = json.loads(ending_request.content)
+    ending_context = json.loads(ending_payload["messages"][1]["content"])
+    assert all(key in ending_payload["messages"][0]["content"] for key in detail)
+    assert ending_context["ending_code"] == "test_ending"
+    assert ending_context["chapter_id"] == CHAPTER
+    assert ending_context["stage_summaries"][0]["summary"] == summary
+    assert ending_context["persona"] == result["persona"]
+    assert ending_context["stats"] == result["stats"]
+    assert ending_context["historical_sources"]
 
 
 def test_cancelled_summary_leaves_the_turn_available_to_retry():
